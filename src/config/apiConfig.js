@@ -5,8 +5,7 @@
  */
 
 export const apiConfig = {
-  // Placeholder only - no company backend exists for this demo.
-  BASE_URL: 'https://api.spbf-poultryflo.placeholder.internal/v1',
+  BASE_URL: 'https://svpoultry-api-ewfrcxbvbtamcuhe.centralindia-01.azurewebsites.net/api',
   TIMEOUT_MS: 15000,
   HEADERS: {
     'Content-Type': 'application/json',
@@ -14,7 +13,7 @@ export const apiConfig = {
     'X-Client-App': 'SPBF-Mobile-Demo',
   },
   ENDPOINTS: {
-    LOGIN: '/auth/login',
+    LOGIN: '/Login/LoginUser',
     BRANCHES: '/branches',
     SUPERVISORS: '/supervisors',
     FARMS: '/farms',

@@ -127,7 +127,9 @@
               <input type="password" id="loginPass" placeholder="Enter Password" onkeydown="if(event.key==='Enter') handleLogin()" class="w-full h-10 px-3 bg-[#FFFCF9] border border-[#A4C2C5] rounded text-sm text-black font-medium focus:outline-none focus:border-[#34AADC]">
             </div>
 
-            <button onclick="handleLogin()" class="w-full h-11 bg-[#B8D4D6] hover:bg-[#A4C2C5] border-2 border-[#A4C2C5] text-[#333333] font-bold text-sm rounded-lg shadow flex items-center justify-center transition cursor-pointer">
+            <div id="loginError" class="hidden mb-4 p-2.5 bg-red-50 border border-red-300 rounded text-xs text-red-700 font-semibold"></div>
+
+            <button id="loginBtn" onclick="handleLogin()" class="w-full h-11 bg-[#B8D4D6] hover:bg-[#A4C2C5] border-2 border-[#A4C2C5] text-[#333333] font-bold text-sm rounded-lg shadow flex items-center justify-center transition cursor-pointer">
               Login to Portal
             </button>
           </div>
@@ -911,93 +913,8 @@
       };
     }
 
-    // Supervisor Accounts Configuration (Easy Usernames: sup1 for 1 branch, sup2 for 2 branches)
-    const supervisorAccounts = {
-      // 1. Single Branch Supervisor (KOLHAPUR)
-      'sup1': {
-        id: 'E1870',
-        username: 'sup1',
-        password: '123',
-        name: 'SANDIP GUNDU PATIL',
-        emp: 'E1870',
-        branches: ['KOLHAPUR'],
-        label: 'Supervisor (KOLHAPUR)'
-      },
-      'spbf_sup01': {
-        id: 'E1870',
-        username: 'spbf_sup01',
-        password: '123',
-        name: 'SANDIP GUNDU PATIL',
-        emp: 'E1870',
-        branches: ['KOLHAPUR'],
-        label: 'Supervisor (KOLHAPUR)'
-      },
-      'demo': {
-        id: 'E1870',
-        username: 'demo',
-        password: '123',
-        name: 'SANDIP GUNDU PATIL',
-        emp: 'E1870',
-        branches: ['KOLHAPUR'],
-        label: 'Supervisor (KOLHAPUR)'
-      },
-      'demo1': {
-        id: 'E1870',
-        username: 'demo1',
-        password: '123',
-        name: 'SANDIP GUNDU PATIL',
-        emp: 'E1870',
-        branches: ['KOLHAPUR'],
-        label: 'Supervisor (KOLHAPUR)'
-      },
-      'sandip': {
-        id: 'E1870',
-        username: 'sandip',
-        password: '123',
-        name: 'SANDIP GUNDU PATIL',
-        emp: 'E1870',
-        branches: ['KOLHAPUR'],
-        label: 'Supervisor (KOLHAPUR)'
-      },
-
-      // 2. Dual Branch Supervisor (KOLHAPUR & SATARA)
-      'sup2': {
-        id: 'E1871',
-        username: 'sup2',
-        password: '123',
-        name: 'RAMESH PATIL',
-        emp: 'E1871',
-        branches: ['KOLHAPUR', 'SATARA'],
-        label: 'Supervisor (KOLHAPUR & SATARA)'
-      },
-      'spbf_sup02': {
-        id: 'E1871',
-        username: 'spbf_sup02',
-        password: '123',
-        name: 'RAMESH PATIL',
-        emp: 'E1871',
-        branches: ['KOLHAPUR', 'SATARA'],
-        label: 'Supervisor (KOLHAPUR & SATARA)'
-      },
-      'demo2': {
-        id: 'E1871',
-        username: 'demo2',
-        password: '123',
-        name: 'RAMESH PATIL',
-        emp: 'E1871',
-        branches: ['KOLHAPUR', 'SATARA'],
-        label: 'Supervisor (KOLHAPUR & SATARA)'
-      },
-      'ramesh': {
-        id: 'E1871',
-        username: 'ramesh',
-        password: '123',
-        name: 'RAMESH PATIL',
-        emp: 'E1871',
-        branches: ['KOLHAPUR', 'SATARA'],
-        label: 'Supervisor (KOLHAPUR & SATARA)'
-      }
-    };
+    // Live Login API endpoint
+    const LOGIN_API_URL = 'https://svpoultry-api-ewfrcxbvbtamcuhe.centralindia-01.azurewebsites.net/api/Login/LoginUser';
 
     // State Store (Survives page refreshes via localStorage)
     const state = {
@@ -1005,6 +922,7 @@
       currentScreen: 'loginScreen',
       currentUser: null,
       branch: null,
+      branchId: null,
       supervisor: null,
       farmer: null,
       savedRecords: [],
@@ -1050,6 +968,7 @@
 
     function resetHierarchyDropdowns() {
       state.branch = null;
+      state.branchId = null;
       state.supervisor = null;
       state.farmer = null;
 
@@ -1085,14 +1004,6 @@
 
       // 4. Start on clean Login Screen (breadcrumbs and branch badge hidden)
       goToScreen('loginScreen');
-    }
-
-    function quickDemoLogin(userKey) {
-      const uInput = document.getElementById('loginUser');
-      const pInput = document.getElementById('loginPass');
-      if (uInput) uInput.value = userKey;
-      if (pInput) pInput.value = 'Demo@123';
-      handleLogin();
     }
 
     function openBranchModal(account) {
@@ -1134,6 +1045,10 @@
 
     function selectBranch(branch) {
       state.branch = branch;
+      const matchedBranch = (state.currentUser && Array.isArray(state.currentUser.branchObjects))
+        ? state.currentUser.branchObjects.find(b => b.name === branch)
+        : null;
+      state.branchId = matchedBranch ? matchedBranch.id : null;
 
       // Update active branch card
       const dispActiveBranch = document.getElementById('dispActiveBranch');
@@ -1771,41 +1686,126 @@
       }
     }
 
-    function handleLogin() {
+    function showLoginError(message) {
+      const errEl = document.getElementById('loginError');
+      if (errEl) {
+        if (message) {
+          errEl.textContent = message;
+          errEl.classList.remove('hidden');
+        } else {
+          errEl.textContent = '';
+          errEl.classList.add('hidden');
+        }
+      } else if (message) {
+        alert(message);
+      }
+    }
+
+    function setLoginLoading(isLoading) {
+      const btn = document.getElementById('loginBtn');
+      if (!btn) return;
+      btn.disabled = isLoading;
+      if (isLoading) {
+        btn.textContent = 'Logging in...';
+        btn.classList.add('opacity-60', 'cursor-not-allowed');
+      } else {
+        btn.textContent = 'Login to Portal';
+        btn.classList.remove('opacity-60', 'cursor-not-allowed');
+      }
+    }
+
+    async function handleLogin() {
       const uInput = document.getElementById('loginUser');
       const pInput = document.getElementById('loginPass');
-      const username = (uInput ? uInput.value : '').trim().toLowerCase();
+      const username = (uInput ? uInput.value : '').trim();
       const password = (pInput ? pInput.value : '').trim();
 
-      let account = supervisorAccounts[username];
+      showLoginError('');
 
-      if (!account) {
-        alert("Invalid username or password. Please check your credentials and try again.");
+      if (!username || !password) {
+        showLoginError('Please enter both Username / Emp ID and Password.');
         return;
       }
 
-      const validPasswords = ['123', '1234', '123456', 'pass123', 'Spbf@2026', 'Password@123', 'Demo@123', account.password];
-      if (!validPasswords.includes(password)) {
-        alert("Invalid username or password. Please check your credentials and try again.");
-        return;
-      }
+      setLoginLoading(true);
 
-      state.isLoggedIn = true;
-      state.currentUser = account;
-      state.supervisor = {
-        id: account.id,
-        name: account.name,
-        emp: account.emp
-      };
+      try {
+        const response = await fetch(LOGIN_API_URL, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json'
+          },
+          body: JSON.stringify({ username, password })
+        });
 
-      // Check number of branches allotted to this supervisor
-      if (account.branches && account.branches.length > 1) {
-        // Multi-branch supervisor: open the Branch Selection popup modal!
-        openBranchModal(account);
-      } else {
-        // Single branch supervisor: select their branch and open form directly!
-        selectBranch(account.branches[0]);
-        goToScreen('dailyTransactionScreen');
+        let data = null;
+        try {
+          data = await response.json();
+        } catch (parseErr) {
+          data = null;
+        }
+
+        if (!response.ok) {
+          const msg = (data && (data.message || data.title || data.error))
+            || (response.status === 400 || response.status === 401
+              ? 'Invalid username or password. Please check your credentials and try again.'
+              : `Login failed (HTTP ${response.status}).`);
+          showLoginError(msg);
+          return;
+        }
+
+        if (!data || (!data.userId && !data.userName)) {
+          showLoginError('Invalid response received from login server.');
+          return;
+        }
+
+        const rawBranches = Array.isArray(data.branches) ? data.branches : [];
+        const branchObjects = rawBranches
+          .map(b => ({
+            id: b && b.branchId !== undefined ? b.branchId : null,
+            name: typeof b === 'string' ? b : (b && b.branchName ? String(b.branchName).trim() : '')
+          }))
+          .filter(b => b.name);
+
+        if (branchObjects.length === 0) {
+          showLoginError('No branches are assigned to this supervisor account.');
+          return;
+        }
+
+        const account = {
+          id: data.userName || String(data.userId || username),
+          userId: data.userId,
+          username: data.userName || username,
+          name: (data.supName || data.userName || username).trim(),
+          emp: data.userName || String(data.userId || username),
+          branches: branchObjects.map(b => b.name),
+          branchObjects
+        };
+
+        state.isLoggedIn = true;
+        state.currentUser = account;
+        state.supervisor = {
+          id: account.id,
+          userId: account.userId,
+          name: account.name,
+          emp: account.emp
+        };
+
+        // Check number of branches allotted to this supervisor
+        if (account.branches.length > 1) {
+          // Multi-branch supervisor: open the Branch Selection popup modal
+          openBranchModal(account);
+        } else {
+          // Single-branch supervisor: select their branch and open form directly
+          selectBranch(account.branches[0]);
+          goToScreen('dailyTransactionScreen');
+        }
+      } catch (err) {
+        console.error('Login API error:', err);
+        showLoginError('Unable to reach the login server. Please check your internet connection or server availability.');
+      } finally {
+        setLoginLoading(false);
       }
     }
 
@@ -1813,6 +1813,7 @@
       state.isLoggedIn = false;
       state.currentUser = null;
       state.branch = null;
+      state.branchId = null;
       state.supervisor = null;
       state.farmer = null;
 
@@ -1821,6 +1822,10 @@
 
       const form = document.getElementById('formContainer');
       if (form) form.classList.add('hidden');
+
+      const pInput = document.getElementById('loginPass');
+      if (pInput) pInput.value = '';
+      showLoginError('');
 
       goToScreen('loginScreen');
     }

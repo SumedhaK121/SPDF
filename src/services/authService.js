@@ -6,24 +6,50 @@
  */
 
 import { appConfig } from '../config/appConfig';
+import { apiConfig } from '../config/apiConfig';
+import { apiClient } from './apiClient';
 import { storageService } from './storageService';
 
 export const authService = {
   async login(username, password) {
-    if (appConfig.DATA_MODE === 'api') {
-      // TODO: Future API integration with apiClient.post(apiConfig.ENDPOINTS.LOGIN, { username, password })
-      throw new Error('API not configured. Please switch DATA_MODE to "demo" in appConfig.js.');
-    }
-
-    // Simulate realistic network delay for demo
-    await new Promise(res => setTimeout(res, 400));
-
     const cleanUser = String(username || '').trim();
     const cleanPass = String(password || '').trim();
 
     if (!cleanUser || !cleanPass) {
       throw new Error('Username and Password are required.');
     }
+
+    if (appConfig.DATA_MODE === 'api') {
+      const response = await apiClient.post(apiConfig.ENDPOINTS.LOGIN, {
+        username: cleanUser,
+        password: cleanPass,
+      });
+      const data = response.data;
+      if (!data || (!data.userId && !data.userName)) {
+        throw new Error('Invalid response received from login server.');
+      }
+      const branches = Array.isArray(data.branches)
+        ? data.branches.map(b => ({
+            branchId: b.branchId,
+            branchName: b.branchName,
+          }))
+        : [];
+      const sessionUser = {
+        userId: data.userId,
+        username: data.userName || cleanUser,
+        employeeId: data.userName || String(data.userId || cleanUser),
+        displayName: data.supName || data.userName || cleanUser,
+        branches,
+        role: 'Supervisor',
+        isDemoSession: false,
+        loginTimestamp: new Date().toISOString(),
+      };
+      await storageService.setItem(appConfig.storageKeys.AUTH_SESSION, sessionUser);
+      return sessionUser;
+    }
+
+    // Simulate realistic network delay for demo
+    await new Promise(res => setTimeout(res, 400));
 
     const { demoAuth } = appConfig;
     const isUserMatch =
