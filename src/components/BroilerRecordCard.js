@@ -64,12 +64,12 @@ export default function BroilerRecordCard({
 
         <View style={styles.metricItem}>
           <Text style={styles.metricLabel}>Feed Used</Text>
-          <Text style={styles.metricValue}>{formatNumber(record.feedUsed)} kg</Text>
+          <Text style={styles.metricValue}>{formatNumber(record.feedUsed)} bags</Text>
         </View>
 
         <View style={styles.metricItem}>
           <Text style={styles.metricLabel}>Feed Balance</Text>
-          <Text style={styles.metricValue}>{formatNumber(record.feedBalance)} kg</Text>
+          <Text style={styles.metricValue}>{formatNumber(record.feedBalance)} bags</Text>
         </View>
       </View>
 

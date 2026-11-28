@@ -139,28 +139,28 @@ export default function BroilerRecordDetailScreen({ route, navigation }) {
           <View style={styles.panelBody}>
             <View style={styles.twoColRow}>
               <View style={styles.col}>
-                <ReadOnlyField label="Feed Used Today" value={`${formatNumber(record.feedUsed)} kg`} />
+                <ReadOnlyField label="Feed Used Today" value={`${formatNumber(record.feedUsed)} bags`} />
               </View>
               <View style={styles.col}>
-                <ReadOnlyField label="Feeder Feed" value={`${formatNumber(record.feederFeed)} kg`} />
-              </View>
-            </View>
-
-            <View style={styles.twoColRow}>
-              <View style={styles.col}>
-                <ReadOnlyField label="Feed Received" value={`${formatNumber(record.feedReceived)} kg`} />
-              </View>
-              <View style={styles.col}>
-                <ReadOnlyField label="Feed IN" value={`${formatNumber(record.feedIn)} kg`} />
+                <ReadOnlyField label="Feeder Feed" value={`${formatNumber(record.feederFeed)} bags`} />
               </View>
             </View>
 
             <View style={styles.twoColRow}>
               <View style={styles.col}>
-                <ReadOnlyField label="Feed Out" value={`${formatNumber(record.feedOut)} kg`} />
+                <ReadOnlyField label="Feed Received" value={`${formatNumber(record.feedReceived)} bags`} />
               </View>
               <View style={styles.col}>
-                <ReadOnlyField label="Feed Balance" value={`${formatNumber(record.feedBalance)} kg`} highlight />
+                <ReadOnlyField label="Feed IN" value={`${formatNumber(record.feedIn)} bags`} />
+              </View>
+            </View>
+
+            <View style={styles.twoColRow}>
+              <View style={styles.col}>
+                <ReadOnlyField label="Feed Out" value={`${formatNumber(record.feedOut)} bags`} />
+              </View>
+              <View style={styles.col}>
+                <ReadOnlyField label="Feed Balance" value={`${formatNumber(record.feedBalance)} bags`} highlight />
               </View>
             </View>
           </View>
@@ -206,9 +206,9 @@ export default function BroilerRecordDetailScreen({ route, navigation }) {
                 <View key={idx} style={styles.feedLineCard}>
                   <Text style={styles.feedLineTitle}>{line.feedName}</Text>
                   <View style={styles.feedLineStats}>
-                    <Text style={styles.feedLineStatText}>Supply: {line.totalSupply} kg</Text>
-                    <Text style={styles.feedLineStatText}>Consumed: {line.consumed || 0} kg</Text>
-                    <Text style={styles.feedLineStatText}>Bal: {line.feedBalance} kg</Text>
+                    <Text style={styles.feedLineStatText}>Supply: {line.totalSupply} bags</Text>
+                    <Text style={styles.feedLineStatText}>Consumed: {line.consumed || 0} bags</Text>
+                    <Text style={styles.feedLineStatText}>Bal: {line.feedBalance} bags</Text>
                   </View>
                 </View>
               ))}

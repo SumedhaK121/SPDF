@@ -550,7 +550,7 @@ export default function DailyTransactionScreen({ navigation }) {
                       <ReadOnlyField
                         label="Farm Total Feed Consumed"
                         value={feedFigures.summary.totalFeedConsumed}
-                        suffix="kg"
+                        suffix="bags"
                       />
                     </View>
                   </View>
@@ -560,7 +560,7 @@ export default function DailyTransactionScreen({ navigation }) {
                       <ReadOnlyField
                         label="Farm Total Feed Supply"
                         value={feedFigures.summary.totalFeedSupply}
-                        suffix="kg"
+                        suffix="bags"
                       />
                     </View>
                     <View style={styles.col}>

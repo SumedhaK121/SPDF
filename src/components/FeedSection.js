@@ -41,7 +41,7 @@ export default function FeedSection({
                 <Text style={styles.feedCardTitle}>{card.feedName}</Text>
                 <View style={styles.balanceBadge}>
                   <Text style={styles.balanceBadgeText}>
-                    Bal: {card.feedBalance} kg
+                    Bal: {card.feedBalance} bags
                   </Text>
                 </View>
               </View>
@@ -50,19 +50,19 @@ export default function FeedSection({
               <View style={styles.statsGrid}>
                 <View style={styles.statBox}>
                   <Text style={styles.statLabel}>Total Supply</Text>
-                  <Text style={styles.statValue}>{card.totalSupply} kg</Text>
+                  <Text style={styles.statValue}>{card.totalSupply} bags</Text>
                 </View>
                 <View style={styles.statBox}>
                   <Text style={styles.statLabel}>Feed IN</Text>
-                  <Text style={styles.statValue}>{card.feedIn} kg</Text>
+                  <Text style={styles.statValue}>{card.feedIn} bags</Text>
                 </View>
                 <View style={styles.statBox}>
                   <Text style={styles.statLabel}>Feed Out</Text>
-                  <Text style={styles.statValue}>{card.feedOut} kg</Text>
+                  <Text style={styles.statValue}>{card.feedOut} bags</Text>
                 </View>
                 <View style={styles.statBox}>
                   <Text style={styles.statLabel}>Total Consumed</Text>
-                  <Text style={styles.statValue}>{card.totalConsumed} kg</Text>
+                  <Text style={styles.statValue}>{card.totalConsumed} bags</Text>
                 </View>
               </View>
 
@@ -105,7 +105,7 @@ export default function FeedSection({
           <View style={styles.lateFeedHintBox}>
             <Ionicons name="information-circle" size={18} color={colors.warning} style={styles.hintIcon} />
             <Text style={styles.lateFeedHintText}>
-              {formConfig.notes.lateFeedHint} ({excludedLateFeedKg} kg received after transaction date was excluded).
+              {formConfig.notes.lateFeedHint} ({excludedLateFeedKg} bags received after transaction date was excluded).
             </Text>
           </View>
         ) : null}
