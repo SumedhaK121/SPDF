@@ -4,6 +4,7 @@
  */
 
 import { appConfig } from '../config/appConfig.js';
+import { apiConfig } from '../config/apiConfig.js';
 import { formConfig } from '../config/formConfig.js';
 import { storageService } from './storageService.js';
 import { validateDailyTransaction } from '../utils/validation.js';
@@ -14,6 +15,24 @@ import { parseSafeNumber } from '../utils/numberUtils.js';
 let saveQueuePromise = Promise.resolve();
 
 export const transactionService = {
+  /**
+   * Retrieves mortality reasons from live API in API mode, or formConfig in demo mode.
+   */
+  async getMortalityReasons() {
+    if (appConfig.DATA_MODE === 'api') {
+      const { apiClient } = await import('./apiClient.js');
+      const response = await apiClient.get(apiConfig.ENDPOINTS.MORTALITY_REASONS);
+      const raw = Array.isArray(response.data) ? response.data : [];
+      return raw
+        .map(item => ({
+          id: item.mort_reason_id ?? item.mortReasonId,
+          reason: String(item.reason ?? '').trim(),
+        }))
+        .filter(r => r.id !== 0 && r.reason && r.reason.toLowerCase() !== '--select--');
+    }
+
+    return formConfig.mortalityReasons.map(reason => ({ id: null, reason }));
+  },
   /**
    * Retrieves all daily transactions from storage.
    */

@@ -913,8 +913,18 @@
       };
     }
 
-    // Live Login API endpoint
-    const LOGIN_API_URL = 'https://svpoultry-api-ewfrcxbvbtamcuhe.centralindia-01.azurewebsites.net/api/Login/LoginUser';
+    // Live API endpoints
+    const API_BASE_URL = 'https://svpoultry-api-ewfrcxbvbtamcuhe.centralindia-01.azurewebsites.net/api';
+    const LOGIN_API_URL = `${API_BASE_URL}/Login/LoginUser`;
+    const GET_FARMS_API_URL = `${API_BASE_URL}/Dailytransaction/GetFarms`;
+    const MORTALITY_REASON_API_URL = `${API_BASE_URL}/Dailytransaction/MortalityReason`;
+    const DEFAULT_MORTALITY_REASONS = [
+      { id: null, reason: 'Attack' },
+      { id: null, reason: 'Disease' },
+      { id: null, reason: 'Heat Stress' },
+      { id: null, reason: 'Leg Problem' },
+      { id: null, reason: 'Other' }
+    ];
 
     // State Store (Survives page refreshes via localStorage)
     const state = {
@@ -925,6 +935,9 @@
       branchId: null,
       supervisor: null,
       farmer: null,
+      farms: [],
+      farmsRequestToken: 0,
+      mortalityReasons: [],
       savedRecords: [],
       savedFarmersToday: new Set(),
       todayRecordDetails: null
@@ -1035,15 +1048,15 @@
       if (modal) modal.style.display = 'flex';
     }
 
-    function selectBranchFromModal(branch) {
+    async function selectBranchFromModal(branch) {
       const modal = document.getElementById('branchModal');
       if (modal) modal.style.display = 'none';
 
-      selectBranch(branch);
+      await selectBranch(branch);
       goToScreen('dailyTransactionScreen');
     }
 
-    function selectBranch(branch) {
+    async function selectBranch(branch) {
       state.branch = branch;
       const matchedBranch = (state.currentUser && Array.isArray(state.currentUser.branchObjects))
         ? state.currentUser.branchObjects.find(b => b.name === branch)
@@ -1070,8 +1083,13 @@
         dispLoggedInSup.textContent = `${state.supervisor.name} (${state.supervisor.emp})`;
       }
 
-      // Populate farmers dropdown for this branch and supervisor
-      populateFarmersForCurrentSupervisor();
+      updateHeaderAndBanner();
+
+      // Load live farms and mortality reasons in parallel
+      await Promise.all([
+        populateFarmersForCurrentSupervisor(),
+        ensureMortalityReasonsLoaded()
+      ]);
 
       // Pre-select first farmer so form directly opens
       const fSel = document.getElementById('farmerSelect');
@@ -1080,27 +1098,185 @@
         const firstVal = fSel.options[1].value || fSel.value;
         fSel.value = firstVal;
         handleFarmerSelect(firstVal);
+      } else {
+        handleFarmerSelect('');
       }
 
       updateHeaderAndBanner();
     }
 
-    function populateFarmersForCurrentSupervisor() {
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    async function fetchApiJson(url, options = {}) {
+      const response = await fetch(url, {
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+          ...(options.headers || {})
+        },
+        ...options
+      });
+      let data = null;
+      try {
+        data = await response.json();
+      } catch (e) {
+        data = null;
+      }
+      return { response, data };
+    }
+
+    function setSelectPromptMessage(htmlMessage) {
+      const banner = document.getElementById('selectPromptBanner');
+      if (banner) {
+        banner.innerHTML = htmlMessage;
+      }
+    }
+
+    async function populateFarmersForCurrentSupervisor() {
       const fSel = document.getElementById('farmerSelect');
       if (!fSel) return;
 
-      fSel.innerHTML = '<option value="">--select farmer--</option>';
+      const requestToken = ++state.farmsRequestToken;
+      const branchId = state.branchId;
+      const supId = state.supervisor && state.supervisor.userId !== undefined
+        ? state.supervisor.userId
+        : (state.currentUser ? state.currentUser.userId : null);
 
-      const supCode = state.supervisor ? (state.supervisor.emp.replace(/\D/g, '') || '100') : '100';
-      const branchCode = (state.branch || 'KOL').substring(0, 3).toUpperCase();
+      fSel.innerHTML = '<option value="">Loading farms...</option>';
+      fSel.disabled = true;
+      state.farms = [];
 
-      farmerFirstNames.forEach((name, i) => {
-        const fId = `FARM-${branchCode}-${supCode}-${1001 + i}`;
-        const opt = document.createElement('option');
-        opt.value = fId;
-        opt.textContent = name;
-        opt.dataset.name = name;
-        fSel.appendChild(opt);
+      if (branchId === null || branchId === undefined || supId === null || supId === undefined) {
+        fSel.innerHTML = '<option value="">--select farmer--</option>';
+        fSel.disabled = false;
+        setSelectPromptMessage('<span>Please select a <strong>Farmer Name</strong> from the dropdown above to open the daily transaction form.</span>');
+        return;
+      }
+
+      try {
+        const queryUrl = `${GET_FARMS_API_URL}?branchId=${encodeURIComponent(branchId)}&supId=${encodeURIComponent(supId)}`;
+        let { response, data } = await fetchApiJson(queryUrl, { method: 'GET' });
+
+        if (response.status === 405) {
+          ({ response, data } = await fetchApiJson(GET_FARMS_API_URL, {
+            method: 'POST',
+            body: JSON.stringify({ branchId, supId })
+          }));
+        }
+
+        if (requestToken !== state.farmsRequestToken) return;
+
+        if (!response.ok) {
+          fSel.innerHTML = '<option value="">--select farmer--</option>';
+          setSelectPromptMessage('<span class="text-red-700 font-semibold">Unable to load farms from server. Please try again.</span>');
+          return;
+        }
+
+        const rawList = Array.isArray(data)
+          ? data
+          : (data && Array.isArray(data.items) ? data.items : (data && Array.isArray(data.data) ? data.data : []));
+
+        const farms = rawList
+          .map(item => ({
+            id: item.farm_Id !== undefined ? item.farm_Id : item.farmId,
+            name: String(item.farm_Name !== undefined ? item.farm_Name : (item.farmName || '')).trim()
+          }))
+          .filter(f => f.id !== 0 && f.id !== '0' && f.id !== null && f.id !== undefined && f.name && f.name.toLowerCase() !== '--select--');
+
+        state.farms = farms;
+        fSel.innerHTML = '<option value="">--select farmer--</option>';
+
+        farms.forEach(farm => {
+          const opt = document.createElement('option');
+          opt.value = String(farm.id);
+          opt.textContent = farm.name;
+          opt.dataset.name = farm.name;
+          fSel.appendChild(opt);
+        });
+
+        if (farms.length === 0) {
+          setSelectPromptMessage('<span>No farms found for this branch and supervisor.</span>');
+        } else {
+          setSelectPromptMessage('<span>Please select a <strong>Farmer Name</strong> from the dropdown above to open the daily transaction form.</span>');
+        }
+      } catch (err) {
+        if (requestToken !== state.farmsRequestToken) return;
+        console.error('GetFarms API error:', err);
+        fSel.innerHTML = '<option value="">--select farmer--</option>';
+        setSelectPromptMessage('<span class="text-red-700 font-semibold">Unable to reach farms server. Please check your connection.</span>');
+      } finally {
+        if (requestToken === state.farmsRequestToken) {
+          fSel.disabled = false;
+        }
+      }
+    }
+
+    async function ensureMortalityReasonsLoaded() {
+      if (state.mortalityReasons && state.mortalityReasons.length > 0) {
+        refreshAllMortReasonSelects();
+        return;
+      }
+
+      try {
+        let { response, data } = await fetchApiJson(MORTALITY_REASON_API_URL, { method: 'GET' });
+        if (response.status === 405) {
+          ({ response, data } = await fetchApiJson(MORTALITY_REASON_API_URL, {
+            method: 'POST',
+            body: 'null'
+          }));
+        }
+
+        if (!response.ok) return;
+
+        const rawList = Array.isArray(data)
+          ? data
+          : (data && Array.isArray(data.items) ? data.items : (data && Array.isArray(data.data) ? data.data : []));
+
+        const reasons = rawList
+          .map(item => ({
+            id: item.mort_reason_id !== undefined ? item.mort_reason_id : item.mortReasonId,
+            reason: String(item.reason || '').trim()
+          }))
+          .filter(r => r.id !== 0 && r.id !== '0' && r.reason && r.reason.toLowerCase() !== '--select--');
+
+        if (reasons.length > 0) {
+          state.mortalityReasons = reasons;
+          refreshAllMortReasonSelects();
+        }
+      } catch (err) {
+        console.error('MortalityReason API error:', err);
+      }
+    }
+
+    function getActiveMortalityReasons() {
+      return (state.mortalityReasons && state.mortalityReasons.length > 0)
+        ? state.mortalityReasons
+        : DEFAULT_MORTALITY_REASONS;
+    }
+
+    function buildMortReasonOptionsHtml(selectedValue = '') {
+      const reasons = getActiveMortalityReasons();
+      const options = ['<option value="">--select reason--</option>'];
+      reasons.forEach(item => {
+        const val = escapeHtml(item.reason);
+        const idAttr = item.id !== null && item.id !== undefined ? ` data-reason-id="${escapeHtml(item.id)}"` : '';
+        const selectedAttr = selectedValue === item.reason ? ' selected' : '';
+        options.push(`<option value="${val}"${idAttr}${selectedAttr}>${val}</option>`);
+      });
+      return options.join('');
+    }
+
+    function refreshAllMortReasonSelects() {
+      document.querySelectorAll('#mortRowsContainer select').forEach(sel => {
+        const prev = sel.value;
+        sel.innerHTML = buildMortReasonOptionsHtml(prev);
       });
     }
 
@@ -1210,12 +1386,7 @@
       div.innerHTML = `
         <span class="w-6 text-center font-bold text-slate-500">${count}</span>
         <select onchange="updateCalculations()" class="flex-1 h-9 bg-[#FFFCF9] border border-[#A4C2C5] rounded px-2 font-medium text-black">
-          <option value="">--select reason--</option>
-          <option>Attack</option>
-          <option>Disease</option>
-          <option>Heat Stress</option>
-          <option>Leg Problem</option>
-          <option>Other</option>
+          ${buildMortReasonOptionsHtml()}
         </select>
         <input type="number" value="0" min="0" oninput="handleReasonQtyInput()" class="w-20 h-9 text-center bg-[#FFFCF9] border border-[#A4C2C5] rounded font-bold text-black mort-qty focus:outline-none">
         <button onclick="removeMortRow(this)" class="w-8 h-9 text-red-500 font-bold hover:bg-red-50 rounded">✕</button>
@@ -1388,9 +1559,12 @@
       // Capture Mortality reasons breakdown
       const mortBreakdown = [];
       document.querySelectorAll('#mortRowsContainer > div').forEach((row, idx) => {
-        const reason = row.querySelector('select').value;
+        const sel = row.querySelector('select');
+        const reason = sel ? sel.value : '';
+        const selectedOpt = sel && sel.selectedIndex >= 0 ? sel.options[sel.selectedIndex] : null;
+        const reasonId = selectedOpt && selectedOpt.dataset.reasonId ? Number(selectedOpt.dataset.reasonId) : null;
         const qty = parseInt(row.querySelector('.mort-qty').value || 0, 10);
-        mortBreakdown.push({ reason, qty });
+        mortBreakdown.push({ reasonId, reason, qty });
       });
 
       const abwNum = parseInt(abw, 10);
@@ -1796,9 +1970,10 @@
         if (account.branches.length > 1) {
           // Multi-branch supervisor: open the Branch Selection popup modal
           openBranchModal(account);
+          ensureMortalityReasonsLoaded();
         } else {
           // Single-branch supervisor: select their branch and open form directly
-          selectBranch(account.branches[0]);
+          await selectBranch(account.branches[0]);
           goToScreen('dailyTransactionScreen');
         }
       } catch (err) {
@@ -1842,12 +2017,7 @@
           <div class="flex items-center gap-1.5">
             <span class="w-6 text-center font-bold text-slate-500">1</span>
             <select onchange="updateCalculations()" class="flex-1 h-9 bg-[#FFFCF9] border border-[#A4C2C5] rounded px-2 font-medium text-black">
-              <option value="">--select reason--</option>
-              <option>Attack</option>
-              <option>Disease</option>
-              <option>Heat Stress</option>
-              <option>Leg Problem</option>
-              <option>Other</option>
+              ${buildMortReasonOptionsHtml()}
             </select>
             <input type="number" value="0" min="0" oninput="handleReasonQtyInput()" class="w-20 h-9 text-center bg-[#FFFCF9] border border-[#A4C2C5] rounded font-bold text-black mort-qty focus:outline-none">
             <button class="w-8 h-9 text-slate-300 font-bold cursor-default">-</button>
