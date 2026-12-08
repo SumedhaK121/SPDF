@@ -169,14 +169,11 @@
             <!-- 1. Branch Card -->
             <div>
               <label class="block text-xs font-bold text-black mb-1">Branch <span class="text-red-600">*</span></label>
-              <div class="h-10 px-3 bg-[#EEF3F4] border-2 border-[#34AADC] rounded flex items-center justify-between text-xs sm:text-sm text-black font-bold">
+              <div class="h-10 px-3 bg-[#EEF3F4] border-2 border-[#34AADC] rounded flex items-center text-xs sm:text-sm text-black font-bold">
                 <div class="flex items-center gap-1.5 truncate">
                   <span>🏢</span>
                   <span id="dispActiveBranch" class="text-[#092F3D] font-extrabold truncate">KOLHAPUR</span>
                 </div>
-                <button id="switchBranchBtn" onclick="openBranchModal()" class="hidden text-[10px] bg-[#34AADC] hover:bg-blue-600 text-white font-bold px-2 py-1 rounded shadow cursor-pointer transition whitespace-nowrap ml-1" title="Switch between your allotted branches">
-                  Switch ⇄
-                </button>
               </div>
             </div>
 
@@ -1074,16 +1071,6 @@
       const dispActiveBranch = document.getElementById('dispActiveBranch');
       if (dispActiveBranch) dispActiveBranch.textContent = branch;
 
-      // Show Switch Branch button only if supervisor has > 1 branch
-      const switchBtn = document.getElementById('switchBranchBtn');
-      if (switchBtn) {
-        if (state.currentUser && state.currentUser.branches && state.currentUser.branches.length > 1) {
-          switchBtn.classList.remove('hidden');
-        } else {
-          switchBtn.classList.add('hidden');
-        }
-      }
-
       // Update logged-in supervisor name
       const dispLoggedInSup = document.getElementById('dispLoggedInSupervisor');
       if (dispLoggedInSup && state.supervisor) {
@@ -1605,12 +1592,8 @@
 
     function focusHierarchy() {
       goToScreen('dailyTransactionScreen');
-      if (state.currentUser && state.currentUser.branches && state.currentUser.branches.length > 1) {
-        openBranchModal();
-      } else {
-        const el = document.getElementById('hierarchyFilterCard');
-        if (el) el.scrollIntoView({ behavior: 'smooth' });
-      }
+      const el = document.getElementById('hierarchyFilterCard');
+      if (el) el.scrollIntoView({ behavior: 'smooth' });
     }
 
     function handleTodayMortInput(val) {
