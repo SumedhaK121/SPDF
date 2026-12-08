@@ -167,11 +167,27 @@ export const transactionService = {
                 })),
               feedLines: payload.feedLines || [],
               isSampleData: false, // User saved transaction
+              syncStatus: 'PENDING',
+              savedAt: new Date().toISOString(),
               createdAt: new Date().toISOString(),
             };
 
             allTransactions.push(newTransaction);
             await storageService.setItem(appConfig.storageKeys.TRANSACTIONS, allTransactions);
+
+            // Queue entry locally with timestamp for offline-first sync when connectivity is restored
+            const pendingQueue = (await storageService.getItem(appConfig.storageKeys.PENDING_SYNC_QUEUE)) || [];
+            pendingQueue.push({
+              id: newTransaction.id,
+              payload: newTransaction,
+              savedAt: newTransaction.savedAt,
+              syncStatus: 'PENDING',
+            });
+            await storageService.setItem(appConfig.storageKeys.PENDING_SYNC_QUEUE, pendingQueue);
+
+            if (appConfig.DATA_MODE === 'api' && apiConfig.ENDPOINTS.SAVE_TRANSACTION) {
+              await this.syncPendingTransactions();
+            }
 
             resolve(newTransaction);
           } catch (err) {
@@ -182,6 +198,34 @@ export const transactionService = {
           reject(err);
         });
     });
+  },
+
+  async getPendingSyncQueue() {
+    const queue = await storageService.getItem(appConfig.storageKeys.PENDING_SYNC_QUEUE);
+    return Array.isArray(queue) ? queue : [];
+  },
+
+  async syncPendingTransactions() {
+    const queue = await this.getPendingSyncQueue();
+    if (queue.length === 0 || !apiConfig.ENDPOINTS.SAVE_TRANSACTION) {
+      return { synced: 0, remaining: queue.length };
+    }
+
+    const { apiClient } = await import('./apiClient.js');
+    const remaining = [];
+    let synced = 0;
+
+    for (const item of queue) {
+      try {
+        await apiClient.post(apiConfig.ENDPOINTS.SAVE_TRANSACTION, item.payload);
+        synced += 1;
+      } catch (err) {
+        remaining.push({ ...item, lastSyncError: err.message });
+      }
+    }
+
+    await storageService.setItem(appConfig.storageKeys.PENDING_SYNC_QUEUE, remaining);
+    return { synced, remaining: remaining.length };
   },
 };
 

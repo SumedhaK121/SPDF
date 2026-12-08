@@ -96,12 +96,15 @@
     </header>
 
     <!-- Breadcrumb Banner (Hidden on login page, visible once logged in) -->
-    <div id="breadCrumbBanner" style="display: none;" class="w-full bg-[#EEF3F4] px-4 sm:px-8 py-2 border-b border-[#A4C2C5] flex items-center text-xs flex-wrap gap-1 sticky top-14 z-20">
-      <span id="crumbBranch" class="text-[#007AFF] font-bold cursor-pointer hover:underline" onclick="focusHierarchy()">Select Branch</span>
-      <span class="text-slate-400">›</span>
-      <span id="crumbSupervisor" class="text-[#007AFF] font-bold cursor-pointer hover:underline" onclick="focusHierarchy()">Select Supervisor</span>
-      <span class="text-slate-400">›</span>
-      <span id="crumbFarmer" class="text-[#092F3D] font-bold">Select Farmer</span>
+    <div id="breadCrumbBanner" style="display: none;" class="w-full bg-[#EEF3F4] px-4 sm:px-8 py-2 border-b border-[#A4C2C5] flex items-center justify-between text-xs flex-wrap gap-2 sticky top-14 z-20">
+      <div class="flex items-center flex-wrap gap-1">
+        <span id="crumbBranch" class="text-[#007AFF] font-bold cursor-pointer hover:underline" onclick="focusHierarchy()">Select Branch</span>
+        <span class="text-slate-400">›</span>
+        <span id="crumbSupervisor" class="text-[#007AFF] font-bold cursor-pointer hover:underline" onclick="focusHierarchy()">Select Supervisor</span>
+        <span class="text-slate-400">›</span>
+        <span id="crumbFarmer" class="text-[#092F3D] font-bold">Select Farmer</span>
+      </div>
+      <div id="syncStatusBar" class="flex items-center gap-2 text-[11px] font-bold"></div>
     </div>
 
     <!-- Main Screens Container -->
@@ -892,10 +895,12 @@
     ];
     const villages = ['Shirol', 'Hatkanangle', 'Karveer', 'Kagal', 'Gadhinglaj', 'Radhanagari', 'Panhala', 'Shahuwadi', 'Bavda', 'Ajara'];
 
-    // LocalStorage Keys for persistence across page refresh
+    // LocalStorage Keys for persistence across page refresh and offline sync
     const STORAGE_KEY_RECORDS = 'spbf_saved_records_v1';
     const STORAGE_KEY_FARMERS_TODAY = 'spbf_saved_farmers_today_v1';
     const STORAGE_KEY_DATE = 'spbf_active_date_v1';
+    const STORAGE_KEY_SYNC_QUEUE = 'spbf_pending_sync_queue_v1';
+    const STORAGE_KEY_OFFLINE_CACHE = 'spbf_offline_cache_v1';
 
     function getFormattedTodayDate() {
       const now = new Date();
@@ -918,6 +923,7 @@
     const HEADER_DETAILS_API_URL = `${API_BASE_URL}/Dailytransaction/HeaderDetails`;
     const FARM_TOTAL_FEEDS_API_URL = `${API_BASE_URL}/Dailytransaction/FarmTotalFeeds`;
     const BROILER_RECORDS_API_URL = `${API_BASE_URL}/Dailytransaction/BroilerRecords`;
+    const SAVE_TRANSACTION_API_URL = ''; // Configure Save POST API URL when provided by backend
     const DEFAULT_MORTALITY_REASONS = [
       { id: null, reason: 'Attack' },
       { id: null, reason: 'Disease' },
@@ -943,6 +949,9 @@
       broilerRecordsRequestToken: 0,
       mortalityReasons: [],
       savedRecords: [],
+      pendingSyncQueue: [],
+      offlineCache: {},
+      isSyncing: false,
       savedFarmersToday: new Set(),
       todayRecordDetails: null
     };
@@ -967,6 +976,18 @@
         if (storedRecords) {
           state.savedRecords = JSON.parse(storedRecords);
         }
+
+        const storedQueue = localStorage.getItem(STORAGE_KEY_SYNC_QUEUE);
+        if (storedQueue) {
+          const parsedQueue = JSON.parse(storedQueue);
+          state.pendingSyncQueue = Array.isArray(parsedQueue) ? parsedQueue : [];
+        }
+
+        const storedCache = localStorage.getItem(STORAGE_KEY_OFFLINE_CACHE);
+        if (storedCache) {
+          const parsedCache = JSON.parse(storedCache);
+          state.offlineCache = parsedCache && typeof parsedCache === 'object' ? parsedCache : {};
+        }
       } catch (err) {
         console.warn('LocalStorage load error:', err);
       }
@@ -978,9 +999,123 @@
         localStorage.setItem(STORAGE_KEY_DATE, today.key);
         localStorage.setItem(STORAGE_KEY_RECORDS, JSON.stringify(state.savedRecords));
         localStorage.setItem(STORAGE_KEY_FARMERS_TODAY, JSON.stringify(Array.from(state.savedFarmersToday)));
+        localStorage.setItem(STORAGE_KEY_SYNC_QUEUE, JSON.stringify(state.pendingSyncQueue || []));
+        localStorage.setItem(STORAGE_KEY_OFFLINE_CACHE, JSON.stringify(state.offlineCache || {}));
       } catch (err) {
         console.warn('LocalStorage save error:', err);
       }
+    }
+
+    function setOfflineCache(key, value) {
+      if (!state.offlineCache || typeof state.offlineCache !== 'object') {
+        state.offlineCache = {};
+      }
+      state.offlineCache[key] = {
+        value,
+        cachedAt: new Date().toISOString()
+      };
+      try {
+        localStorage.setItem(STORAGE_KEY_OFFLINE_CACHE, JSON.stringify(state.offlineCache));
+      } catch (err) {
+        console.warn('Offline cache write error:', err);
+      }
+    }
+
+    function getOfflineCache(key) {
+      const entry = state.offlineCache ? state.offlineCache[key] : null;
+      return entry ? entry.value : null;
+    }
+
+    function updateSyncStatusUI() {
+      const bar = document.getElementById('syncStatusBar');
+      if (!bar) return;
+
+      const isOnline = navigator.onLine !== false;
+      const pendingCount = (state.pendingSyncQueue || []).length;
+      const lastPending = pendingCount > 0 ? state.pendingSyncQueue[pendingCount - 1] : null;
+
+      const connBadge = isOnline
+        ? '<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300"><span class="w-2 h-2 rounded-full bg-emerald-600"></span>Online</span>'
+        : '<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300"><span class="w-2 h-2 rounded-full bg-amber-600"></span>Offline (Local Save)</span>';
+
+      let pendingBadge = '';
+      if (pendingCount > 0) {
+        const timeHint = lastPending && lastPending.savedAtDisplay ? ` • ${escapeHtml(lastPending.savedAtDisplay)}` : '';
+        const syncBtn = isOnline && !state.isSyncing && SAVE_TRANSACTION_API_URL
+          ? '<button onclick="syncPendingTransactions(true)" class="ml-1.5 px-2 py-0.5 bg-[#34AADC] hover:bg-blue-600 text-white rounded cursor-pointer">Sync Now</button>'
+          : '';
+        const statusText = state.isSyncing
+          ? `Syncing ${pendingCount}...`
+          : `${pendingCount} Pending Sync${timeHint}`;
+        pendingBadge = `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 text-amber-900 border border-amber-300">⏳ ${statusText}${syncBtn}</span>`;
+      }
+
+      bar.innerHTML = `${connBadge}${pendingBadge}`;
+    }
+
+    async function syncPendingTransactions(showFeedback = false) {
+      if (state.isSyncing) return { synced: 0, remaining: (state.pendingSyncQueue || []).length };
+      if (!Array.isArray(state.pendingSyncQueue) || state.pendingSyncQueue.length === 0) {
+        updateSyncStatusUI();
+        return { synced: 0, remaining: 0 };
+      }
+      if (navigator.onLine === false) {
+        updateSyncStatusUI();
+        return { synced: 0, remaining: state.pendingSyncQueue.length };
+      }
+      if (!SAVE_TRANSACTION_API_URL) {
+        updateSyncStatusUI();
+        return { synced: 0, remaining: state.pendingSyncQueue.length, waitingForApi: true };
+      }
+
+      state.isSyncing = true;
+      updateSyncStatusUI();
+
+      let syncedCount = 0;
+      const remainingQueue = [];
+
+      try {
+        for (const item of state.pendingSyncQueue) {
+          try {
+            const { response } = await fetchApiJson(SAVE_TRANSACTION_API_URL, {
+              method: 'POST',
+              body: JSON.stringify(item)
+            });
+
+            if (response.ok) {
+              syncedCount++;
+              const rec = (state.savedRecords || []).find(r => r.id === item.id);
+              if (rec) {
+                rec.syncStatus = 'SYNCED';
+                rec.syncedAt = new Date().toISOString();
+              }
+            } else {
+              item.syncAttempts = (item.syncAttempts || 0) + 1;
+              item.lastSyncError = `HTTP ${response.status}`;
+              remainingQueue.push(item);
+            }
+          } catch (err) {
+            item.syncAttempts = (item.syncAttempts || 0) + 1;
+            item.lastSyncError = err.message || 'Network error';
+            remainingQueue.push(item);
+          }
+        }
+
+        state.pendingSyncQueue = remainingQueue;
+        persistState();
+
+        if (showFeedback && syncedCount > 0) {
+          alert(`✅ Synced ${syncedCount} offline entry(s) to server.`);
+        }
+      } finally {
+        state.isSyncing = false;
+        updateSyncStatusUI();
+        if (state.currentScreen === 'recordsScreen') {
+          renderBroilerRecords();
+        }
+      }
+
+      return { synced: syncedCount, remaining: remainingQueue.length };
     }
 
     function resetHierarchyDropdowns() {
@@ -1021,6 +1156,16 @@
 
       // 4. Start on clean Login Screen (breadcrumbs and branch badge hidden)
       goToScreen('loginScreen');
+
+      // 5. Monitor network connectivity for offline saving & automatic background sync
+      updateSyncStatusUI();
+      window.addEventListener('online', () => {
+        updateSyncStatusUI();
+        syncPendingTransactions(false);
+      });
+      window.addEventListener('offline', () => {
+        updateSyncStatusUI();
+      });
     }
 
     function openBranchModal(account) {
@@ -1184,6 +1329,7 @@
           }))
           .filter(f => f.id !== 0 && f.id !== '0' && f.id !== null && f.id !== undefined && f.name && f.name.toLowerCase() !== '--select--');
 
+        setOfflineCache(`farms_${branchId}_${supId}`, farms);
         state.farms = farms;
         fSel.innerHTML = '<option value="">--select farmer--</option>';
 
@@ -1203,8 +1349,22 @@
       } catch (err) {
         if (requestToken !== state.farmsRequestToken) return;
         console.error('GetFarms API error:', err);
-        fSel.innerHTML = '<option value="">--select farmer--</option>';
-        setSelectPromptMessage('<span class="text-red-700 font-semibold">Unable to reach farms server. Please check your connection.</span>');
+        const cachedFarms = getOfflineCache(`farms_${branchId}_${supId}`);
+        if (Array.isArray(cachedFarms) && cachedFarms.length > 0) {
+          state.farms = cachedFarms;
+          fSel.innerHTML = '<option value="">--select farmer--</option>';
+          cachedFarms.forEach(farm => {
+            const opt = document.createElement('option');
+            opt.value = String(farm.id);
+            opt.textContent = farm.name;
+            opt.dataset.name = farm.name;
+            fSel.appendChild(opt);
+          });
+          setSelectPromptMessage('<span class="text-amber-800 font-semibold">Offline mode: loaded cached farms from local storage.</span>');
+        } else {
+          fSel.innerHTML = '<option value="">--select farmer--</option>';
+          setSelectPromptMessage('<span class="text-red-700 font-semibold">Unable to reach farms server. Please check your connection.</span>');
+        }
       } finally {
         if (requestToken === state.farmsRequestToken) {
           fSel.disabled = false;
@@ -1227,7 +1387,14 @@
           }));
         }
 
-        if (!response.ok) return;
+        if (!response.ok) {
+          const cached = getOfflineCache('mortality_reasons');
+          if (Array.isArray(cached) && cached.length > 0) {
+            state.mortalityReasons = cached;
+            refreshAllMortReasonSelects();
+          }
+          return;
+        }
 
         const rawList = Array.isArray(data)
           ? data
@@ -1242,10 +1409,16 @@
 
         if (reasons.length > 0) {
           state.mortalityReasons = reasons;
+          setOfflineCache('mortality_reasons', reasons);
           refreshAllMortReasonSelects();
         }
       } catch (err) {
         console.error('MortalityReason API error:', err);
+        const cached = getOfflineCache('mortality_reasons');
+        if (Array.isArray(cached) && cached.length > 0) {
+          state.mortalityReasons = cached;
+          refreshAllMortReasonSelects();
+        }
       }
     }
 
@@ -1440,6 +1613,7 @@
         }
 
         state.headerDetails = data;
+        setOfflineCache(`header_${farmId}`, data);
         applyHeaderDetailsToUI(data);
 
         const txDate = (data.transactionNextDate || getFormattedTodayDate().key).split('T')[0];
@@ -1463,9 +1637,15 @@
         if (detailToken !== state.farmDetailsRequestToken) return;
 
         if (!feedRes.response.ok || !feedRes.data) {
-          state.currentFeedItems = [];
-          if (feedsContainer) {
-            feedsContainer.innerHTML = '<div class="p-3 text-center text-xs text-red-700 border border-red-300 rounded bg-red-50">Unable to load feed details from server.</div>';
+          const cachedFeeds = getOfflineCache(`feeds_${farmId}_${data.batchId}`);
+          if (Array.isArray(cachedFeeds)) {
+            state.currentFeedItems = cachedFeeds;
+            renderDynamicFeedCards(cachedFeeds);
+          } else {
+            state.currentFeedItems = [];
+            if (feedsContainer) {
+              feedsContainer.innerHTML = '<div class="p-3 text-center text-xs text-red-700 border border-red-300 rounded bg-red-50">Unable to load feed details from server.</div>';
+            }
           }
           updateCalculations();
           return;
@@ -1474,15 +1654,35 @@
         const feedItems = Array.isArray(feedRes.data.items)
           ? feedRes.data.items
           : (Array.isArray(feedRes.data) ? feedRes.data : []);
+        setOfflineCache(`feeds_${farmId}_${data.batchId}`, feedItems);
         state.currentFeedItems = feedItems;
         renderDynamicFeedCards(feedItems);
         updateCalculations();
       } catch (err) {
         if (detailToken !== state.farmDetailsRequestToken) return;
         console.error('HeaderDetails / FarmTotalFeeds API error:', err);
-        state.currentFeedItems = [];
-        if (feedsContainer) {
-          feedsContainer.innerHTML = '<div class="p-3 text-center text-xs text-red-700 border border-red-300 rounded bg-red-50">Unable to reach server for farm feed details.</div>';
+        const cachedHeader = getOfflineCache(`header_${farmId}`);
+        if (cachedHeader) {
+          state.headerDetails = cachedHeader;
+          applyHeaderDetailsToUI(cachedHeader);
+          const cachedFeeds = getOfflineCache(`feeds_${farmId}_${cachedHeader.batchId}`);
+          if (Array.isArray(cachedFeeds)) {
+            state.currentFeedItems = cachedFeeds;
+            renderDynamicFeedCards(cachedFeeds);
+          } else {
+            state.currentFeedItems = [];
+          }
+          if (feedsContainer) {
+            const notice = document.createElement('div');
+            notice.className = 'p-2 mb-2 text-center text-[11px] text-amber-800 border border-amber-300 rounded bg-amber-50 font-semibold';
+            notice.textContent = 'Offline mode: showing last cached farm header & feed balances. Entries saved now will sync when online.';
+            feedsContainer.prepend(notice);
+          }
+        } else {
+          state.currentFeedItems = [];
+          if (feedsContainer) {
+            feedsContainer.innerHTML = '<div class="p-3 text-center text-xs text-red-700 border border-red-300 rounded bg-red-50">Unable to reach server for farm feed details.</div>';
+          }
         }
         updateCalculations();
       }
@@ -1713,7 +1913,7 @@
       if (dispTotalFeedEl) dispTotalFeedEl.textContent = `${totalFeedToday} bags`;
     }
 
-    function handleSaveTransaction() {
+    async function handleSaveTransaction() {
       if (!state.farmer) {
         alert("Please select a Farmer Name first.");
         return;
@@ -1795,14 +1995,22 @@
         return sum + (isNaN(num) ? 0 : num);
       }, 0);
 
+      const now = new Date();
+      const savedAt = now.toISOString();
+      const savedAtDisplay = now.toLocaleString();
+
       const newRecord = {
         id: 'REC-' + Date.now(),
         farmerId: state.farmer.id,
         farmerName: state.farmer.name,
         branch: state.branch,
+        branchId: state.branchId ?? null,
         supervisor: state.supervisor.name,
+        supId: state.supervisor?.supId ?? state.supervisor?.userId ?? null,
+        batchId: state.farmer.batchId ?? state.headerDetails?.batchId ?? null,
+        headerFarmerId: state.farmer.farmerId ?? state.headerDetails?.farmerId ?? null,
         date: state.headerDetails?.transactionNextDate ? formatApiDateForDisplay(state.headerDetails.transactionNextDate) : (today.displayShort || today.displayMedium),
-        dateKey: today.key,
+        dateKey: state.farmer.transactionDate || today.key,
         age: nextAge,
         abw: abwNum,
         culls: culls,
@@ -1817,17 +2025,57 @@
         feedBal: `${totalFeedBalBags.toLocaleString()} bags`,
         feeds: feedsBreakdown,
         mortReasons: mortBreakdown,
+        savedAt,
+        savedAtDisplay,
+        syncStatus: 'PENDING',
         badge: 'SAVED',
         isUserSaved: true
       };
 
-      // Save to state & persist to localStorage (survives page refresh)
+      const syncPayload = {
+        id: newRecord.id,
+        farmId: Number(state.farmer.id),
+        farmerId: newRecord.headerFarmerId !== null ? Number(newRecord.headerFarmerId) : null,
+        farmBatch: newRecord.batchId !== null ? Number(newRecord.batchId) : null,
+        branchId: newRecord.branchId !== null ? Number(newRecord.branchId) : null,
+        supId: newRecord.supId !== null ? Number(newRecord.supId) : null,
+        farmerName: newRecord.farmerName,
+        branch: newRecord.branch,
+        transactionDate: newRecord.dateKey,
+        abw: abwNum,
+        culls,
+        mort,
+        feeds: feedsBreakdown,
+        mortReasons: mortBreakdown,
+        savedAt,
+        savedAtDisplay,
+        syncStatus: 'PENDING',
+        syncAttempts: 0
+      };
+
+      // Save to state & persist to localStorage (survives page refresh & offline periods)
       state.savedRecords.unshift(newRecord);
+      state.pendingSyncQueue.push(syncPayload);
       state.savedFarmersToday.add(state.farmer.id);
       persistState();
+      updateSyncStatusUI();
+
+      let syncNote = `Saved locally at ${savedAtDisplay}.\nNo internet connection — stored offline and will auto-sync once back online.`;
+      if (navigator.onLine !== false) {
+        if (SAVE_TRANSACTION_API_URL) {
+          const syncRes = await syncPendingTransactions(false);
+          if (syncRes.synced > 0 && syncRes.remaining === 0) {
+            syncNote = `Saved and synced to server at ${savedAtDisplay}.`;
+          } else {
+            syncNote = `Saved locally at ${savedAtDisplay} and queued for retry.`;
+          }
+        } else {
+          syncNote = `Saved locally at ${savedAtDisplay}.\nQueued for server sync once Save API is connected.`;
+        }
+      }
 
       // Confirmation modal
-      if (confirm(`✅ Saved Successfully!\n\nDaily transaction for Farmer ${state.farmer.name} has been recorded.\n\nPress OK to view Broiler Record, or Cancel to stay.`)) {
+      if (confirm(`✅ Saved Successfully!\n\nDaily transaction for Farmer ${state.farmer.name} has been recorded.\n${syncNote}\n\nPress OK to view Broiler Record, or Cancel to stay.`)) {
         goToScreen('recordsScreen');
       } else {
         document.getElementById('alreadyEnteredAlert').classList.remove('hidden');
@@ -1859,6 +2107,9 @@
         feedIn: Number(s.feedIn || 0).toFixed(2),
         feedOut: Number(s.feedOut || 0).toFixed(2),
         feedBalance: s.feedBal || '0.00',
+        savedAt: s.savedAt || null,
+        savedAtDisplay: s.savedAtDisplay || null,
+        syncStatus: s.syncStatus || 'PENDING',
         isUserSaved: true
       }));
     }
@@ -1940,10 +2191,15 @@
               feedBalance: row.feedBalance !== undefined && row.feedBalance !== null ? String(row.feedBalance) : '0',
               isUserSaved: false
             }));
+            setOfflineCache(`records_${fId}_${batchId}`, apiRecords);
           }
         } catch (err) {
           if (requestToken !== state.broilerRecordsRequestToken) return;
           console.error('BroilerRecords API error:', err);
+          const cachedRows = getOfflineCache(`records_${fId}_${batchId}`);
+          if (Array.isArray(cachedRows)) {
+            apiRecords = cachedRows;
+          }
         }
       }
 
@@ -1980,10 +2236,17 @@
             : (idx % 2 === 0 ? 'bg-white hover:bg-sky-50/60' : 'bg-[#F9FBFC] hover:bg-sky-50/60')
         }`;
 
+        const statusBadge = r.isUserSaved
+          ? (r.syncStatus === 'SYNCED'
+            ? `<span class="ml-1.5 inline-block bg-emerald-600 text-white text-[9px] font-extrabold px-1.5 py-0.2 rounded shadow-xs" title="${escapeHtml(r.savedAtDisplay || '')}">SYNCED</span>`
+            : `<span class="ml-1.5 inline-block bg-amber-600 text-white text-[9px] font-extrabold px-1.5 py-0.2 rounded shadow-xs" title="Saved at ${escapeHtml(r.savedAtDisplay || '')}">PENDING SYNC</span>`)
+          : '';
+
         tr.innerHTML = `
           <td class="border border-slate-300 px-2.5 py-1.5 text-center font-medium">
             ${escapeHtml(r.date)}
-            ${r.isUserSaved ? '<span class="ml-1.5 inline-block bg-emerald-600 text-white text-[9px] font-extrabold px-1.5 py-0.2 rounded shadow-xs">TODAY</span>' : ''}
+            ${statusBadge}
+            ${r.isUserSaved && r.savedAtDisplay ? `<div class="text-[9px] text-slate-500 font-normal mt-0.5">${escapeHtml(r.savedAtDisplay)}</div>` : ''}
           </td>
           <td class="border border-slate-300 px-2 py-1.5 text-center">${r.age}</td>
           <td class="border border-slate-300 px-2.5 py-1.5 text-center font-bold text-slate-800">${r.chicks}</td>

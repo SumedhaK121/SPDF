@@ -26,6 +26,7 @@ export const appConfig = {
     AUTH_SESSION: '@spbf_auth_session',
     ACTIVE_SELECTION: '@spbf_active_selection',
     TRANSACTIONS: '@spbf_daily_transactions',
+    PENDING_SYNC_QUEUE: '@spbf_pending_sync_queue_v1',
     FEED_LEDGER: '@spbf_feed_ledger',
     BATCHES: '@spbf_batches',
     APP_INITIALIZED: '@spbf_demo_initialized_v1',
