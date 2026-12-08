@@ -31,8 +31,10 @@ export default function FeedSection({
       <View style={styles.contentBody}>
         {feedCards.map((card, idx) => {
           const typeId = card.feedTypeId;
-          const currentConsumed = inputs[typeId]?.consumed || '';
-          const currentFeeder = inputs[typeId]?.feederFeed || '';
+          const openingBalance = Number(card.feedBalance || 0) + Number(card.feedConsumedToday || 0);
+          const isFeedEditable = openingBalance > 0;
+          const currentConsumed = isFeedEditable ? (inputs[typeId]?.consumed || '') : '0';
+          const currentFeeder = isFeedEditable ? (inputs[typeId]?.feederFeed || '') : '0';
 
           return (
             <View key={typeId || idx} style={styles.feedCard}>
@@ -66,16 +68,17 @@ export default function FeedSection({
                 </View>
               </View>
 
-              {/* Editable Fields Row */}
+              {/* Editable Fields Row (Read-only when feed balance is 0) */}
               <View style={styles.inputsRow}>
                 <View style={styles.inputCol}>
                   <Text style={styles.inputLabel}>Feed Consumed (kg)</Text>
-                  <View style={styles.inputWrapper}>
+                  <View style={[styles.inputWrapper, !isFeedEditable && styles.inputWrapperDisabled]}>
                     <TextInput
-                      style={styles.textInput}
+                      style={[styles.textInput, !isFeedEditable && styles.textInputDisabled]}
                       keyboardType="numeric"
+                      editable={isFeedEditable}
                       value={String(currentConsumed)}
-                      onChangeText={val => onChangeInput(typeId, 'consumed', val)}
+                      onChangeText={val => isFeedEditable && onChangeInput(typeId, 'consumed', val)}
                       placeholder="0"
                       placeholderTextColor="#888888"
                     />
@@ -84,12 +87,13 @@ export default function FeedSection({
 
                 <View style={styles.inputCol}>
                   <Text style={styles.inputLabel}>Feeder Feed (kg)</Text>
-                  <View style={styles.inputWrapper}>
+                  <View style={[styles.inputWrapper, !isFeedEditable && styles.inputWrapperDisabled]}>
                     <TextInput
-                      style={styles.textInput}
+                      style={[styles.textInput, !isFeedEditable && styles.textInputDisabled]}
                       keyboardType="numeric"
+                      editable={isFeedEditable}
                       value={String(currentFeeder)}
-                      onChangeText={val => onChangeInput(typeId, 'feederFeed', val)}
+                      onChangeText={val => isFeedEditable && onChangeInput(typeId, 'feederFeed', val)}
                       placeholder="0"
                       placeholderTextColor="#888888"
                     />
@@ -227,10 +231,16 @@ const styles = StyleSheet.create({
     minHeight: layout.minTouchTarget,
     justifyContent: 'center',
   },
+  inputWrapperDisabled: {
+    backgroundColor: colors.inputReadOnly, // Grey #DCE1E2 when feed balance is 0
+  },
   textInput: {
     fontSize: typography.fontSize.body,
     color: '#000000',
     paddingVertical: 4,
+  },
+  textInputDisabled: {
+    color: '#555555',
   },
   lateFeedHintBox: {
     flexDirection: 'row',

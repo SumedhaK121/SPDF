@@ -1341,11 +1341,11 @@
             <div class="grid grid-cols-2 gap-2">
               <div>
                 <label class="block text-[11px] font-bold text-black mb-1">Feed Consumed (kg)</label>
-                <input type="number" id="feedInput_item_${idx}" value="0" min="0" oninput="updateCalculations()" class="w-full h-9 px-2 bg-[#FFFCF9] ${isActive ? 'border-2 border-[#34AADC]' : 'border border-[#A4C2C5]'} rounded font-bold text-black text-sm focus:outline-none">
+                <input type="number" id="feedInput_item_${idx}" value="0" min="0" ${isActive ? 'oninput="updateCalculations()"' : 'readonly disabled'} class="w-full h-9 px-2 ${isActive ? 'bg-[#FFFCF9] border-2 border-[#34AADC] text-black' : 'bg-[#DCE1E2] border border-[#A4C2C5] text-slate-600 cursor-not-allowed select-none'} rounded font-bold text-sm focus:outline-none">
               </div>
               <div>
                 <label class="block text-[11px] font-bold text-black mb-1">Feeder Feed (kg)</label>
-                <input type="number" id="feederInput_item_${idx}" value="0" min="0" class="w-full h-9 px-2 bg-[#FFFCF9] border border-[#A4C2C5] rounded font-bold text-black text-sm focus:outline-none">
+                <input type="number" id="feederInput_item_${idx}" value="0" min="0" ${isActive ? '' : 'readonly disabled'} class="w-full h-9 px-2 ${isActive ? 'bg-[#FFFCF9] border border-[#A4C2C5] text-black' : 'bg-[#DCE1E2] border border-[#A4C2C5] text-slate-600 cursor-not-allowed select-none'} rounded font-bold text-sm focus:outline-none">
               </div>
             </div>
           </div>
