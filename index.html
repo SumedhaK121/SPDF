@@ -1913,6 +1913,18 @@
       if (dispTotalFeedEl) dispTotalFeedEl.textContent = `${totalFeedToday} bags`;
     }
 
+    function computeFlockAgeFromHeader(header, fallbackAge = 1) {
+      if (!header || !header.placeDate) return fallbackAge;
+      const pMatch = String(header.placeDate).trim().match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+      const txStr = String(header.transactionNextDate || getFormattedTodayDate().key).split('T')[0];
+      const tMatch = txStr.match(/^(\d{4})-(\d{2})-(\d{2})/);
+      if (!pMatch || !tMatch) return fallbackAge;
+      const placeUtc = Date.UTC(Number(pMatch[3]), Number(pMatch[2]) - 1, Number(pMatch[1]));
+      const txUtc = Date.UTC(Number(tMatch[1]), Number(tMatch[2]) - 1, Number(tMatch[3]));
+      const diffDays = Math.round((txUtc - placeUtc) / 86400000) + 1;
+      return diffDays > 0 ? diffDays : fallbackAge;
+    }
+
     async function handleSaveTransaction() {
       if (!state.farmer) {
         alert("Please select a Farmer Name first.");
@@ -1980,10 +1992,13 @@
       const abwNum = parseInt(abw, 10);
       const today = getFormattedTodayDate();
 
-      // Retrieve existing user-saved records for this farmer to compute running totals accurately
+      // Retrieve existing user-saved records or cached API records for accurate running age & totals
       const currentFarmerRecords = getBroilerRecordsForFarmer(state.farmer.id);
       const lastRec = currentFarmerRecords.length > 0 ? currentFarmerRecords[currentFarmerRecords.length - 1] : null;
-      const nextAge = lastRec ? (lastRec.age + 1) : 1;
+      const cachedApiRows = getOfflineCache(`records_${state.farmer.id}_${state.farmer.batchId || state.headerDetails?.batchId || ''}`);
+      const lastApiRow = Array.isArray(cachedApiRows) && cachedApiRows.length > 0 ? cachedApiRows[cachedApiRows.length - 1] : null;
+      const fallbackAge = lastRec ? (lastRec.age + 1) : (lastApiRow && lastApiRow.age ? Number(lastApiRow.age) + 1 : 1);
+      const nextAge = computeFlockAgeFromHeader(state.headerDetails, fallbackAge);
       const initialChicks = Number(state.headerDetails?.chicksHouse ?? 0);
       const prevChicks = lastRec ? lastRec.chicks : Number(state.headerDetails?.birdBalance ?? initialChicks);
       const newChicks = Math.max(0, prevChicks - mort - culls);
