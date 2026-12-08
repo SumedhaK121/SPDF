@@ -1656,9 +1656,10 @@
 
     function updateTransactionDateGuard(showModalIfBlocked = false) {
       const alertBox = document.getElementById('alreadyEnteredAlert');
+      if (alertBox) alertBox.classList.add('hidden');
+
       const farmId = state.farmer?.id;
       const dateKey = getEffectiveTransactionDateKey();
-      const todayKey = getFormattedTodayDate().key;
       const diffDays = getTransactionDateDiffFromToday(dateKey);
       const isFuture = diffDays !== null && diffDays < 0;
       const isTooOld = diffDays !== null && diffDays > 3;
@@ -1666,45 +1667,27 @@
 
       if (isFuture) {
         disableSaveButton(true);
-        if (alertBox) {
-          const msgDiv = alertBox.querySelector('div');
-          if (msgDiv) {
-            msgDiv.innerHTML = `<strong>Invalid Transaction Date!!!</strong> Transaction date <strong>${escapeHtml(formatApiDateForDisplay(dateKey))}</strong> is ahead of today's date (<strong>${escapeHtml(formatApiDateForDisplay(todayKey))}</strong>). Entry will be supported on ${escapeHtml(formatApiDateForDisplay(dateKey))}.`;
-          }
-          alertBox.classList.remove('hidden');
-        }
         if (showModalIfBlocked) {
           openDateValidationModal('Date Validation Alert!!!', 'Invalid Transaction<br>Date!!!');
         }
       } else if (isTooOld) {
         disableSaveButton(true);
-        if (alertBox) {
-          const msgDiv = alertBox.querySelector('div');
-          if (msgDiv) {
-            msgDiv.innerHTML = `<strong>Back-Date Limit Exceeded (${diffDays} days pending):</strong> Pending date <strong>${escapeHtml(formatApiDateForDisplay(dateKey))}</strong> is more than 3 days behind today. Only up to 3 missed days are allowed—please contact the office.`;
-          }
-          alertBox.classList.remove('hidden');
-        }
         if (showModalIfBlocked) {
           openDateValidationModal(
             'Date Validation Alert!!!',
-            `<div class="text-xl font-semibold text-black mb-1">More than 3 missed days!</div><div class="text-sm text-slate-700">Only 3 back days are allowed.<br>Please contact the office.</div>`
+            '<div class="text-xl font-semibold text-black mb-1">More than 3 missed days!</div><div class="text-sm text-slate-700">Only 3 back days are allowed.<br>Please contact the office.</div>'
           );
         }
       } else if (alreadySaved) {
         disableSaveButton(true);
-        if (alertBox) {
-          const msgDiv = alertBox.querySelector('div');
-          if (msgDiv) {
-            msgDiv.innerHTML = `<strong>Already entered for ${escapeHtml(formatApiDateForDisplay(dateKey))}.</strong> Only one transaction per farmer per batch per day is allowed.`;
-          }
-          alertBox.classList.remove('hidden');
+        if (showModalIfBlocked) {
+          openDateValidationModal(
+            'Already Entered',
+            `<div class="text-xl font-semibold text-black mb-1">Already entered for ${escapeHtml(formatApiDateForDisplay(dateKey))}</div><div class="text-sm text-slate-700">Only one transaction per farmer per batch per day is allowed.</div>`
+          );
         }
       } else {
         disableSaveButton(false);
-        if (alertBox) {
-          alertBox.classList.add('hidden');
-        }
       }
     }
 
