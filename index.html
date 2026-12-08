@@ -163,6 +163,22 @@
         </div>
       </div>
 
+      <!-- ================= POPUP MODAL: DATE VALIDATION ALERT ================= -->
+      <div id="dateValidationModal" style="display: none;" class="fixed inset-0 bg-black/45 z-50 flex items-center justify-center p-4">
+        <div class="bg-[#F4F6F8] w-full max-w-sm rounded shadow-2xl border border-[#7FAAC4] overflow-hidden">
+          <div class="bg-[#7EA8C4] px-3 py-1.5 flex items-center justify-between text-black">
+            <span class="font-bold text-sm tracking-tight">Date Validation Alert!!!</span>
+            <button type="button" onclick="closeDateValidationModal()" class="text-[#3A5A70] hover:text-black font-bold text-base leading-none cursor-pointer px-1" aria-label="Close">×</button>
+          </div>
+          <div class="px-6 py-5 text-center bg-white">
+            <div class="text-2xl sm:text-3xl font-normal text-black leading-snug mb-5">Invalid Transaction<br>Date!!!</div>
+            <button type="button" onclick="closeDateValidationModal()" class="px-5 py-1.5 bg-[#6E9BB8] hover:bg-[#5B89A7] text-white font-semibold text-xs rounded shadow-xs cursor-pointer transition">
+              OK
+            </button>
+          </div>
+        </div>
+      </div>
+
       <!-- ================= 2. DAILY TRANSACTION SCREEN ================= -->
       <div id="dailyTransactionScreen" class="screen-content p-2 sm:p-4 pb-28">
 
@@ -1182,6 +1198,7 @@
     async function selectBranchFromModal(branch) {
       const modal = document.getElementById('branchModal');
       if (modal) modal.style.display = 'none';
+      closeDateValidationModal();
 
       await selectBranch(branch);
       goToScreen('dailyTransactionScreen');
@@ -1543,7 +1560,7 @@
       document.getElementById('dispYesterdayABW').textContent = header.yesterdayWeight ?? 0;
       document.getElementById('dispYesterdayMort').textContent = header.yesterdayMortality ?? 0;
 
-      updateDuplicateEntryLock();
+      updateTransactionDateGuard(true);
       updateHeaderAndBanner();
     }
 
@@ -1567,39 +1584,63 @@
       });
     }
 
+    function normalizeToIsoDateKey(rawDate) {
+      if (!rawDate) return '';
+      const str = String(rawDate).trim().split('T')[0];
+      const isoMatch = str.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      if (isoMatch) return str;
+      const dmyMatch = str.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+      if (dmyMatch) return `${dmyMatch[3]}-${dmyMatch[2]}-${dmyMatch[1]}`;
+      return '';
+    }
+
     function getEffectiveTransactionDateKey() {
       const raw = state.farmer?.transactionDate || state.headerDetails?.transactionNextDate || '';
-      return raw ? String(raw).split('T')[0] : '';
+      return normalizeToIsoDateKey(raw);
     }
 
-    function isEntryAlreadySavedForFarmDate(farmId, dateKey) {
-      if (!farmId || !dateKey) return false;
-      return (state.savedRecords || []).some(
-        r => String(r.farmerId) === String(farmId) && String(r.dateKey) === String(dateKey)
-      );
+    function isTransactionDateFuture(dateKey) {
+      const normalized = normalizeToIsoDateKey(dateKey);
+      if (!normalized) return false;
+      const todayKey = getFormattedTodayDate().key;
+      return normalized > todayKey;
     }
 
-    function updateDuplicateEntryLock() {
+    function openDateValidationModal() {
+      const modal = document.getElementById('dateValidationModal');
+      if (modal) modal.style.display = 'flex';
+    }
+
+    function closeDateValidationModal() {
+      const modal = document.getElementById('dateValidationModal');
+      if (modal) modal.style.display = 'none';
+    }
+
+    function updateTransactionDateGuard(showModalIfFuture = false) {
       const alertBox = document.getElementById('alreadyEnteredAlert');
       const saveBtn = document.getElementById('saveBtn');
-      if (!alertBox || !saveBtn) return;
-
-      const farmId = state.farmer?.id;
       const dateKey = getEffectiveTransactionDateKey();
-      const alreadySaved = isEntryAlreadySavedForFarmDate(farmId, dateKey);
+      const todayKey = getFormattedTodayDate().key;
+      const isFuture = isTransactionDateFuture(dateKey);
 
-      if (alreadySaved) {
-        const msgDiv = alertBox.querySelector('div');
-        if (msgDiv) {
-          msgDiv.innerHTML = `<strong>Already entered for ${escapeHtml(formatApiDateForDisplay(dateKey))}.</strong> Only one transaction per farmer per batch per day is allowed.`;
-        }
-        alertBox.classList.remove('hidden');
-        saveBtn.disabled = true;
-        saveBtn.classList.add('opacity-50', 'cursor-not-allowed');
-      } else {
-        alertBox.classList.add('hidden');
+      if (saveBtn) {
         saveBtn.disabled = false;
         saveBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+      }
+
+      if (isFuture) {
+        if (alertBox) {
+          const msgDiv = alertBox.querySelector('div');
+          if (msgDiv) {
+            msgDiv.innerHTML = `<strong>Invalid Transaction Date!!!</strong> Transaction date <strong>${escapeHtml(formatApiDateForDisplay(dateKey))}</strong> is ahead of today's date (<strong>${escapeHtml(formatApiDateForDisplay(todayKey))}</strong>). Entry will be allowed on ${escapeHtml(formatApiDateForDisplay(dateKey))}.`;
+          }
+          alertBox.classList.remove('hidden');
+        }
+        if (showModalIfFuture) {
+          openDateValidationModal();
+        }
+      } else if (alertBox) {
+        alertBox.classList.add('hidden');
       }
     }
 
@@ -1683,7 +1724,7 @@
         setOfflineCache(`feeds_${farmId}_${data.batchId}`, feedItems);
         state.currentFeedItems = feedItems;
         renderDynamicFeedCards(feedItems);
-        updateDuplicateEntryLock();
+        updateTransactionDateGuard(false);
         updateCalculations();
       } catch (err) {
         if (detailToken !== state.farmDetailsRequestToken) return;
@@ -1784,7 +1825,7 @@
       banner.classList.add('hidden');
       form.classList.remove('hidden');
 
-      updateDuplicateEntryLock();
+      updateTransactionDateGuard(false);
       updateCalculations();
       await loadFarmHeaderAndFeeds(fId, detailToken);
     }
@@ -1949,8 +1990,8 @@
       }
 
       const targetDateKey = getEffectiveTransactionDateKey();
-      if (isEntryAlreadySavedForFarmDate(state.farmer.id, targetDateKey)) {
-        alert(`⚠️ Blocked: Already entered for ${formatApiDateForDisplay(targetDateKey)}. Only one transaction per farmer per batch per day is allowed.`);
+      if (isTransactionDateFuture(targetDateKey)) {
+        openDateValidationModal();
         return;
       }
 
@@ -2093,7 +2134,7 @@
       state.savedRecords.unshift(newRecord);
       state.pendingSyncQueue.push(syncPayload);
       persistState();
-      updateDuplicateEntryLock();
+      updateTransactionDateGuard(false);
       updateSyncStatusUI();
 
       let syncNote = `Saved locally at ${savedAtDisplay}.\nNo internet connection — stored offline and will auto-sync once back online.`;
@@ -2113,10 +2154,6 @@
       // Confirmation modal
       if (confirm(`✅ Saved Successfully!\n\nDaily transaction for Farmer ${state.farmer.name} has been recorded.\n${syncNote}\n\nPress OK to view Broiler Record, or Cancel to stay.`)) {
         goToScreen('recordsScreen');
-      } else {
-        document.getElementById('alreadyEnteredAlert').classList.remove('hidden');
-        document.getElementById('saveBtn').disabled = true;
-        document.getElementById('saveBtn').classList.add('opacity-50', 'cursor-not-allowed');
       }
     }
 
@@ -2571,6 +2608,7 @@
 
       const modal = document.getElementById('branchModal');
       if (modal) modal.style.display = 'none';
+      closeDateValidationModal();
 
       const form = document.getElementById('formContainer');
       if (form) form.classList.add('hidden');
