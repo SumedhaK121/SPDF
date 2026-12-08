@@ -62,6 +62,15 @@ export const farmService = {
     return all.find(f => f.id === farmId) || null;
   },
 
+  async getFarmHeaderDetails(farmId) {
+    if (appConfig.DATA_MODE === 'api') {
+      const { apiClient } = await import('./apiClient.js');
+      const response = await apiClient.get(`${apiConfig.ENDPOINTS.HEADER_DETAILS}/${farmId}`);
+      return response.data;
+    }
+    return null;
+  },
+
   /**
    * Retrieves or creates the active demo batch for a farm.
    */

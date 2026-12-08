@@ -7,6 +7,7 @@ import { farmService } from './farmService.js';
 import { transactionService } from './transactionService.js';
 import { buildBroilerRecords } from '../utils/recordBuilder.js';
 import { appConfig } from '../config/appConfig.js';
+import { apiConfig } from '../config/apiConfig.js';
 
 export const broilerRecordService = {
   /**
@@ -14,8 +15,12 @@ export const broilerRecordService = {
    */
   async getBroilerRecords(farmId, batchNumber, filter = {}) {
     if (appConfig.DATA_MODE === 'api') {
-      // TODO: Future API call: apiClient.get(`${apiConfig.ENDPOINTS.BROILER_RECORDS}?farmId=${farmId}&batch=${batchNumber}`)
-      throw new Error('API not configured. Switch DATA_MODE to "demo".');
+      if (!farmId || !batchNumber) return [];
+      const { apiClient } = await import('./apiClient.js');
+      const response = await apiClient.get(apiConfig.ENDPOINTS.BROILER_RECORDS, {
+        params: { FarmId: farmId, FarmBatchId: batchNumber },
+      });
+      return Array.isArray(response.data) ? response.data : [];
     }
 
     if (!farmId) return [];

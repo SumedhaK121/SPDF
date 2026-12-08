@@ -4,10 +4,25 @@
  */
 
 import { appConfig } from '../config/appConfig.js';
+import { apiConfig } from '../config/apiConfig.js';
 import { storageService } from './storageService.js';
 import { createDemoFeedLedger } from '../data/mockFeedLedger.js';
 
 export const feedService = {
+  async getFarmTotalFeeds({ farmId, farmerId, farmBatch, transactionDate }) {
+    if (appConfig.DATA_MODE === 'api') {
+      const { apiClient } = await import('./apiClient.js');
+      const response = await apiClient.post(apiConfig.ENDPOINTS.FEED_TOTALS, {
+        farmId: Number(farmId),
+        farmerId: Number(farmerId),
+        farmBatch: Number(farmBatch),
+        transactionDate,
+      });
+      return response.data;
+    }
+    return { transactionNextDate: transactionDate, items: [] };
+  },
+
   async getFeedLedger(batch) {
     if (appConfig.DATA_MODE === 'api') {
       // TODO: Future API call: apiClient.get(`${apiConfig.ENDPOINTS.FEED_LEDGER}?batchId=${batch.id}`)

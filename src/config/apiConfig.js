@@ -18,11 +18,12 @@ export const apiConfig = {
     SUPERVISORS: '/supervisors',
     FARMS: '/Dailytransaction/GetFarms',
     MORTALITY_REASONS: '/Dailytransaction/MortalityReason',
+    HEADER_DETAILS: '/Dailytransaction/HeaderDetails',
     FEED_TOTALS: '/Dailytransaction/FarmTotalFeeds',
     BATCHES: '/batches',
     FEED_LEDGER: '/feed/ledger',
     TRANSACTIONS: '/daily-transactions',
-    BROILER_RECORDS: '/broiler-records',
+    BROILER_RECORDS: '/Dailytransaction/BroilerRecords',
   },
 };
 

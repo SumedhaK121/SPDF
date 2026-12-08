@@ -36,6 +36,7 @@ export const authService = {
         : [];
       const sessionUser = {
         userId: data.userId,
+        supId: data.supId !== undefined && data.supId !== null ? data.supId : data.userId,
         username: data.userName || cleanUser,
         employeeId: data.userName || String(data.userId || cleanUser),
         displayName: data.supName || data.userName || cleanUser,

@@ -591,7 +591,7 @@
               Supervisor: <strong id="recordsSupervisorName">RAMESH PATIL</strong>
             </span>
             <span class="bg-sky-50 text-sky-900 px-2.5 py-1 rounded border border-sky-200">
-              Batch: <strong>B-2026-01</strong>
+              Batch: <strong id="recordsBatchName">B-2026-01</strong>
             </span>
             <span class="bg-emerald-50 text-emerald-900 px-2.5 py-1 rounded border border-emerald-200">
               Initial Chicks: <strong id="recordsInitialChicks">2,016</strong>
@@ -918,6 +918,9 @@
     const LOGIN_API_URL = `${API_BASE_URL}/Login/LoginUser`;
     const GET_FARMS_API_URL = `${API_BASE_URL}/Dailytransaction/GetFarms`;
     const MORTALITY_REASON_API_URL = `${API_BASE_URL}/Dailytransaction/MortalityReason`;
+    const HEADER_DETAILS_API_URL = `${API_BASE_URL}/Dailytransaction/HeaderDetails`;
+    const FARM_TOTAL_FEEDS_API_URL = `${API_BASE_URL}/Dailytransaction/FarmTotalFeeds`;
+    const BROILER_RECORDS_API_URL = `${API_BASE_URL}/Dailytransaction/BroilerRecords`;
     const DEFAULT_MORTALITY_REASONS = [
       { id: null, reason: 'Attack' },
       { id: null, reason: 'Disease' },
@@ -937,6 +940,10 @@
       farmer: null,
       farms: [],
       farmsRequestToken: 0,
+      farmDetailsRequestToken: 0,
+      headerDetails: null,
+      currentFeedItems: [],
+      broilerRecordsRequestToken: 0,
       mortalityReasons: [],
       savedRecords: [],
       savedFarmersToday: new Set(),
@@ -1145,9 +1152,9 @@
 
       const requestToken = ++state.farmsRequestToken;
       const branchId = state.branchId;
-      const supId = state.supervisor && state.supervisor.userId !== undefined
-        ? state.supervisor.userId
-        : (state.currentUser ? state.currentUser.userId : null);
+      const supId = state.supervisor
+        ? (state.supervisor.supId !== undefined && state.supervisor.supId !== null ? state.supervisor.supId : state.supervisor.userId)
+        : (state.currentUser ? (state.currentUser.supId ?? state.currentUser.userId) : null);
 
       fSel.innerHTML = '<option value="">Loading farms...</option>';
       fSel.disabled = true;
@@ -1288,14 +1295,200 @@
       // Not needed because supervisor is the logged-in user
     }
 
-    function handleFarmerSelect(fId) {
+    function formatApiDateForDisplay(dateStr) {
+      if (!dateStr) return getFormattedTodayDate().displayShort;
+      const str = String(dateStr).trim();
+      const isoMatch = str.match(/^(\d{4})-(\d{2})-(\d{2})/);
+      if (isoMatch) {
+        return `${isoMatch[3]}/${isoMatch[2]}/${isoMatch[1]}`;
+      }
+      return str;
+    }
+
+    function renderDynamicFeedCards(items) {
+      const container = document.getElementById('feedsContainer');
+      if (!container) return;
+
+      if (!Array.isArray(items) || items.length === 0) {
+        container.innerHTML = '<div class="p-3 text-center text-xs text-slate-500 border border-[#A4C2C5] rounded bg-slate-50">No feed items found for this farm batch.</div>';
+        return;
+      }
+
+      const dotColors = ['bg-amber-500', 'bg-sky-500', 'bg-emerald-500', 'bg-purple-500', 'bg-rose-500', 'bg-teal-500'];
+      container.innerHTML = items.map((item, idx) => {
+        const dotColor = dotColors[idx % dotColors.length];
+        const name = escapeHtml(item.item_name || `Feed ${idx + 1}`);
+        const supply = Number(item.feedSupply ?? 0);
+        const feedIn = Number(item.receivedQty ?? 0);
+        const feedOut = Number(item.transferQty ?? 0);
+        const totalConsumed = Number(item.totalConsumption ?? 0);
+        const bal = Number(item.feedBalance ?? 0);
+        const isActive = bal > 0;
+
+        return `
+          <div class="${isActive ? 'border-2 border-[#34AADC] bg-sky-50/20' : 'border border-[#A4C2C5] bg-white'} rounded p-2.5 shadow-sm">
+            <div class="flex justify-between items-center pb-1.5 border-b ${isActive ? 'border-sky-100' : 'border-slate-100'} mb-2">
+              <span class="font-bold text-sm text-[#092F3D] flex items-center gap-1.5">
+                <span class="w-2.5 h-2.5 rounded-full ${dotColor}"></span> ${idx + 1}. ${name}
+              </span>
+              <span class="bg-sky-50 border border-[#34AADC] text-sky-800 text-[11px] font-bold px-2 py-0.5 rounded" id="feedBal_item_${idx}">Bal: ${bal.toLocaleString()} bags</span>
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 mb-2">
+              <div class="bg-[#DCE1E2] border border-[#A4C2C5] p-1.5 rounded">
+                <span class="text-[10px] font-bold text-slate-700 block">Total Supply</span>
+                <span class="font-bold text-black text-xs">${supply.toLocaleString()} bags</span>
+              </div>
+              <div class="bg-[#DCE1E2] border border-[#A4C2C5] p-1.5 rounded">
+                <span class="text-[10px] font-bold text-slate-700 block">Feed In</span>
+                <span class="font-bold text-black text-xs">${feedIn.toLocaleString()} bags</span>
+              </div>
+              <div class="bg-[#DCE1E2] border border-[#A4C2C5] p-1.5 rounded">
+                <span class="text-[10px] font-bold text-slate-700 block">Feed Out</span>
+                <span class="font-bold text-black text-xs">${feedOut.toLocaleString()} bags</span>
+              </div>
+              <div class="bg-[#DCE1E2] border border-[#A4C2C5] p-1.5 rounded">
+                <span class="text-[10px] font-bold text-slate-700 block">Total Consumed</span>
+                <span class="font-bold text-black text-xs">${totalConsumed.toLocaleString()} bags</span>
+              </div>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block text-[11px] font-bold text-black mb-1">Feed Consumed (kg)</label>
+                <input type="number" id="feedInput_item_${idx}" value="0" min="0" oninput="updateCalculations()" class="w-full h-9 px-2 bg-[#FFFCF9] ${isActive ? 'border-2 border-[#34AADC]' : 'border border-[#A4C2C5]'} rounded font-bold text-black text-sm focus:outline-none">
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold text-black mb-1">Feeder Feed (kg)</label>
+                <input type="number" id="feederInput_item_${idx}" value="0" min="0" class="w-full h-9 px-2 bg-[#FFFCF9] border border-[#A4C2C5] rounded font-bold text-black text-sm focus:outline-none">
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function applyHeaderDetailsToUI(header) {
+      if (!header) return;
+      const farmerName = String(header.farmerName || (state.farmer ? state.farmer.name : '')).trim();
+      const supName = String(header.supervisorName || (state.supervisor ? state.supervisor.name : '')).trim();
+      const txDate = header.transactionNextDate || getFormattedTodayDate().key;
+
+      if (state.farmer) {
+        state.farmer.name = farmerName || state.farmer.name;
+        state.farmer.farmerId = header.farmerId;
+        state.farmer.batchId = header.batchId;
+        state.farmer.batchName = header.batchName || String(header.batchId || '');
+        state.farmer.transactionDate = txDate;
+      }
+
+      document.getElementById('dispFarmerName').textContent = farmerName;
+      document.getElementById('formFarmerTag').textContent = `Farmer: ${farmerName}`;
+      if (document.getElementById('dispSupName')) document.getElementById('dispSupName').textContent = supName;
+      if (document.getElementById('recordsFarmerName')) document.getElementById('recordsFarmerName').textContent = farmerName;
+
+      document.getElementById('dispFarmTotalFeedConsumed').textContent = Number(header.totalFeedCom ?? 0).toLocaleString();
+      document.getElementById('dispFarmTotalFeedSupply').textContent = Number(header.totalFeedSupply ?? 0).toLocaleString();
+      document.getElementById('dispDate').textContent = formatApiDateForDisplay(txDate);
+      document.getElementById('dispFarmTotalMort').textContent = Number(header.farmTotalMort ?? 0).toLocaleString();
+      document.getElementById('dispFarmTotalCulls').textContent = Number(header.farmTotalCull ?? 0).toLocaleString();
+      document.getElementById('dispChicks').textContent = Number(header.chicksHouse ?? 0).toLocaleString();
+      document.getElementById('dispBirdBalance').textContent = Number(header.birdBalance ?? 0).toLocaleString();
+
+      const medAmt = header.medicineAmount !== undefined && header.medicineAmount !== null
+        ? Number(header.medicineAmount).toFixed(2)
+        : '0';
+      document.getElementById('dispMedicinAmount').textContent = medAmt;
+      document.getElementById('dispSaleWeight').textContent = `${header.birdSale ?? 0} / ${header.birdSaleWeight ?? 0}`;
+      document.getElementById('dispYesterdayABW').textContent = header.yesterdayWeight ?? 0;
+      document.getElementById('dispYesterdayMort').textContent = header.yesterdayMortality ?? 0;
+
+      updateHeaderAndBanner();
+    }
+
+    async function loadFarmHeaderAndFeeds(farmId, detailToken) {
+      const feedsContainer = document.getElementById('feedsContainer');
+      if (feedsContainer) {
+        feedsContainer.innerHTML = '<div class="p-4 text-center text-xs text-slate-500 border border-[#A4C2C5] rounded bg-slate-50">Loading farm header & feed details...</div>';
+      }
+
+      try {
+        let { response, data } = await fetchApiJson(`${HEADER_DETAILS_API_URL}/${encodeURIComponent(farmId)}`, { method: 'GET' });
+        if (response.status === 405) {
+          ({ response, data } = await fetchApiJson(`${HEADER_DETAILS_API_URL}/${encodeURIComponent(farmId)}`, {
+            method: 'POST',
+            body: JSON.stringify({ farmid: Number(farmId) })
+          }));
+        }
+
+        if (detailToken !== state.farmDetailsRequestToken) return;
+
+        if (!response.ok || !data) {
+          if (feedsContainer) {
+            feedsContainer.innerHTML = '<div class="p-3 text-center text-xs text-red-700 border border-red-300 rounded bg-red-50">Unable to load farm header details from server.</div>';
+          }
+          return;
+        }
+
+        state.headerDetails = data;
+        applyHeaderDetailsToUI(data);
+
+        const txDate = (data.transactionNextDate || getFormattedTodayDate().key).split('T')[0];
+        const feedPayload = {
+          farmId: Number(farmId),
+          farmerId: Number(data.farmerId),
+          farmBatch: Number(data.batchId),
+          transactionDate: txDate
+        };
+
+        let feedRes = await fetchApiJson(FARM_TOTAL_FEEDS_API_URL, {
+          method: 'POST',
+          body: JSON.stringify(feedPayload)
+        });
+
+        if (feedRes.response.status === 405) {
+          const qs = new URLSearchParams(feedPayload).toString();
+          feedRes = await fetchApiJson(`${FARM_TOTAL_FEEDS_API_URL}?${qs}`, { method: 'GET' });
+        }
+
+        if (detailToken !== state.farmDetailsRequestToken) return;
+
+        if (!feedRes.response.ok || !feedRes.data) {
+          state.currentFeedItems = [];
+          if (feedsContainer) {
+            feedsContainer.innerHTML = '<div class="p-3 text-center text-xs text-red-700 border border-red-300 rounded bg-red-50">Unable to load feed details from server.</div>';
+          }
+          updateCalculations();
+          return;
+        }
+
+        const feedItems = Array.isArray(feedRes.data.items)
+          ? feedRes.data.items
+          : (Array.isArray(feedRes.data) ? feedRes.data : []);
+        state.currentFeedItems = feedItems;
+        renderDynamicFeedCards(feedItems);
+        updateCalculations();
+      } catch (err) {
+        if (detailToken !== state.farmDetailsRequestToken) return;
+        console.error('HeaderDetails / FarmTotalFeeds API error:', err);
+        state.currentFeedItems = [];
+        if (feedsContainer) {
+          feedsContainer.innerHTML = '<div class="p-3 text-center text-xs text-red-700 border border-red-300 rounded bg-red-50">Unable to reach server for farm feed details.</div>';
+        }
+        updateCalculations();
+      }
+    }
+
+    async function handleFarmerSelect(fId) {
       const form = document.getElementById('formContainer');
       const banner = document.getElementById('selectPromptBanner');
       const alertBox = document.getElementById('alreadyEnteredAlert');
       const saveBtn = document.getElementById('saveBtn');
 
+      const detailToken = ++state.farmDetailsRequestToken;
+
       if (!fId) {
         state.farmer = null;
+        state.headerDetails = null;
+        state.currentFeedItems = [];
         form.classList.add('hidden');
         banner.classList.remove('hidden');
         updateHeaderAndBanner();
@@ -1312,6 +1505,8 @@
         branch: state.branch,
         supervisorId: state.supervisor ? state.supervisor.id : ''
       };
+      state.headerDetails = null;
+      state.currentFeedItems = [];
 
       updateHeaderAndBanner();
 
@@ -1323,6 +1518,27 @@
       document.getElementById('formFarmerTag').textContent = `Farmer: ${state.farmer.name}`;
       if (document.getElementById('recordsFarmerName')) {
         document.getElementById('recordsFarmerName').textContent = state.farmer.name;
+      }
+
+      // Reset daily editable inputs for newly chosen farm
+      const abwEl = document.getElementById('abwInput');
+      if (abwEl) abwEl.value = '';
+      const cullsEl = document.getElementById('cullsInput');
+      if (cullsEl) cullsEl.value = '0';
+      const todayMortEl = document.getElementById('todayMortInput');
+      if (todayMortEl) todayMortEl.value = '0';
+      const mortContainer = document.getElementById('mortRowsContainer');
+      if (mortContainer) {
+        mortContainer.innerHTML = `
+          <div class="flex items-center gap-1.5">
+            <span class="w-6 text-center font-bold text-slate-500">1</span>
+            <select onchange="updateCalculations()" class="flex-1 h-9 bg-[#FFFCF9] border border-[#A4C2C5] rounded px-2 font-medium text-black">
+              ${buildMortReasonOptionsHtml()}
+            </select>
+            <input type="number" value="0" min="0" oninput="handleReasonQtyInput()" class="w-20 h-9 text-center bg-[#FFFCF9] border border-[#A4C2C5] rounded font-bold text-black mort-qty focus:outline-none">
+            <button class="w-8 h-9 text-slate-300 font-bold cursor-default">-</button>
+          </div>
+        `;
       }
 
       banner.classList.add('hidden');
@@ -1340,6 +1556,7 @@
       }
 
       updateCalculations();
+      await loadFarmHeaderAndFeeds(fId, detailToken);
     }
 
     function updateHeaderAndBanner() {
@@ -1438,43 +1655,40 @@
       const mortInput = document.getElementById('todayMortInput');
       if (mortInput) mortInput.value = totalMort;
 
-      // Farm Total Mortality = Previous cumulative (260) + Today Total Mortality
+      // Farm Total Mortality = Previous cumulative + Today Total Mortality
+      const baseFarmMort = Number(state.headerDetails?.farmTotalMort ?? 0);
       const farmTotalMortEl = document.getElementById('dispFarmTotalMort');
-      if (farmTotalMortEl) farmTotalMortEl.textContent = 260 + totalMort;
+      if (farmTotalMortEl) farmTotalMortEl.textContent = (baseFarmMort + totalMort).toLocaleString();
 
       // 2. Culls & Bird Balance
-      const culls = parseInt(document.getElementById('cullsInput')?.value || 0, 10);
+      const culls = parseInt(document.getElementById('cullsInput')?.value || 0, 10) || 0;
+      const baseFarmCulls = Number(state.headerDetails?.farmTotalCull ?? 0);
+      const farmTotalCullsEl = document.getElementById('dispFarmTotalCulls');
+      if (farmTotalCullsEl) farmTotalCullsEl.textContent = (baseFarmCulls + culls).toLocaleString();
+
+      const baseBirdBalance = Number(state.headerDetails?.birdBalance ?? 0);
       const birdBalEl = document.getElementById('dispBirdBalance');
       if (birdBalEl) {
-        // Chicks (4028) - Mortality (260 + totalMort) - Culls (culls) - Sold (3768)
-        const bal = Math.max(0, 4028 - (260 + totalMort + culls + 3768));
-        birdBalEl.textContent = bal.toLocaleString();
-      }
-      if (birdBalEl) {
-        // Chicks (4028) - Mortality (260 + totalMort) - Culls (culls) - Sold (3768)
-        const bal = Math.max(0, 4028 - (260 + totalMort + culls + 3768));
+        const bal = Math.max(0, baseBirdBalance - totalMort - culls);
         birdBalEl.textContent = bal.toLocaleString();
       }
 
-      // 3. Four Feeds Calculations (All kept separately)
-      const fPre = parseInt(document.getElementById('feedInput_pre_starter').value || 0, 10);
-      const fStarter = parseInt(document.getElementById('feedInput_starter').value || 0, 10);
-      const fFinisher = parseInt(document.getElementById('feedInput_finisher').value || 0, 10);
-      const fPost = parseInt(document.getElementById('feedInput_post_finisher').value || 0, 10);
+      // 3. Dynamic Feeds Calculations (from FarmTotalFeeds API items)
+      let totalFeedToday = 0;
+      if (Array.isArray(state.currentFeedItems) && state.currentFeedItems.length > 0) {
+        state.currentFeedItems.forEach((item, idx) => {
+          const inp = document.getElementById(`feedInput_item_${idx}`);
+          const fVal = Math.max(0, parseInt(inp?.value || 0, 10) || 0);
+          totalFeedToday += fVal;
 
-      // Balances for all 4 feeds: Total Supply - Total Consumed - Today Consumed
-      const balPre = Math.max(0, 800 - 800 - fPre);
-      const balStarter = Math.max(0, 2800 - 1320 - fStarter);
-      const balFinisher = Math.max(0, 3500 - 0 - fFinisher);
-      const balPost = Math.max(0, 1200 - 0 - fPost);
+          const baseBal = Number(item.feedBalance ?? 0);
+          const liveBal = Math.max(0, baseBal - fVal);
+          const balEl = document.getElementById(`feedBal_item_${idx}`);
+          if (balEl) balEl.textContent = `Bal: ${liveBal.toLocaleString()} bags`;
+        });
+      }
 
-      document.getElementById('feedBal_pre_starter').textContent = `Bal: ${balPre.toLocaleString()} bags`;
-      document.getElementById('feedBal_starter').textContent = `Bal: ${balStarter.toLocaleString()} bags`;
-      document.getElementById('feedBal_finisher').textContent = `Bal: ${balFinisher.toLocaleString()} bags`;
-      document.getElementById('feedBal_post_finisher').textContent = `Bal: ${balPost.toLocaleString()} bags`;
-
-      // Grand Total Today Feed Consumed across 4 feeds
-      const totalFeedToday = fPre + fStarter + fFinisher + fPost;
+      // Grand Total Today Feed Consumed across all feeds
       const gFeedEl = document.getElementById('grandFeedTotal');
       if (gFeedEl) gFeedEl.textContent = `${totalFeedToday} bags`;
       const dispTotalFeedEl = document.getElementById('dispTotalFeedToday');
@@ -1518,43 +1732,21 @@
       }
 
       const culls = parseInt(document.getElementById('cullsInput').value || 0, 10);
-      const totalFeedToday = parseInt(document.getElementById('grandFeedTotal').textContent, 10);
+      const totalFeedToday = parseInt(document.getElementById('grandFeedTotal').textContent, 10) || 0;
 
-      // Capture all 4 feeds breakdown
-      const feedsBreakdown = [
-        {
-          name: 'Pre-Starter',
-          supply: 800,
-          cumConsumed: 800,
-          todayConsumed: parseInt(document.getElementById('feedInput_pre_starter').value || 0, 10),
-          feederFeed: parseInt(document.getElementById('feederInput_pre_starter').value || 0, 10),
-          balance: document.getElementById('feedBal_pre_starter').textContent.replace('Bal: ', '')
-        },
-        {
-          name: 'Starter',
-          supply: 2800,
-          cumConsumed: 1320,
-          todayConsumed: parseInt(document.getElementById('feedInput_starter').value || 0, 10),
-          feederFeed: parseInt(document.getElementById('feederInput_starter').value || 0, 10),
-          balance: document.getElementById('feedBal_starter').textContent.replace('Bal: ', '')
-        },
-        {
-          name: 'Finisher',
-          supply: 3500,
-          cumConsumed: 0,
-          todayConsumed: parseInt(document.getElementById('feedInput_finisher').value || 0, 10),
-          feederFeed: parseInt(document.getElementById('feederInput_finisher').value || 0, 10),
-          balance: document.getElementById('feedBal_finisher').textContent.replace('Bal: ', '')
-        },
-        {
-          name: 'Post-Finisher',
-          supply: 1200,
-          cumConsumed: 0,
-          todayConsumed: parseInt(document.getElementById('feedInput_post_finisher').value || 0, 10),
-          feederFeed: parseInt(document.getElementById('feederInput_post_finisher').value || 0, 10),
-          balance: document.getElementById('feedBal_post_finisher').textContent.replace('Bal: ', '')
-        }
-      ];
+      // Capture dynamic feeds breakdown
+      const feedsBreakdown = (state.currentFeedItems || []).map((item, idx) => {
+        const balEl = document.getElementById(`feedBal_item_${idx}`);
+        return {
+          lineItemId: item.fd_line_item_id,
+          name: item.item_name || `Feed ${idx + 1}`,
+          supply: Number(item.feedSupply ?? 0),
+          cumConsumed: Number(item.totalConsumption ?? 0),
+          todayConsumed: parseInt(document.getElementById(`feedInput_item_${idx}`)?.value || 0, 10),
+          feederFeed: parseInt(document.getElementById(`feederInput_item_${idx}`)?.value || 0, 10),
+          balance: balEl ? balEl.textContent.replace('Bal: ', '') : `${Number(item.feedBalance ?? 0)} bags`
+        };
+      });
 
       // Capture Mortality reasons breakdown
       const mortBreakdown = [];
@@ -1574,11 +1766,16 @@
       const currentFarmerRecords = getBroilerRecordsForFarmer(state.farmer.id);
       const lastRec = currentFarmerRecords.length > 0 ? currentFarmerRecords[currentFarmerRecords.length - 1] : null;
       const nextAge = lastRec ? (lastRec.age + 1) : 1;
-      const initialChicks = 2016;
-      const prevChicks = lastRec ? lastRec.chicks : initialChicks;
+      const initialChicks = Number(state.headerDetails?.chicksHouse ?? 0);
+      const prevChicks = lastRec ? lastRec.chicks : Number(state.headerDetails?.birdBalance ?? initialChicks);
       const newChicks = Math.max(0, prevChicks - mort - culls);
-      const prevCumMort = lastRec ? lastRec.cumMort : 0;
+      const prevCumMort = lastRec ? lastRec.cumMort : Number(state.headerDetails?.farmTotalMort ?? 0);
       const newCumMort = prevCumMort + mort;
+
+      const totalFeedBalBags = feedsBreakdown.reduce((sum, f) => {
+        const num = parseFloat(String(f.balance || '0').replace(/[^0-9.-]/g, ''));
+        return sum + (isNaN(num) ? 0 : num);
+      }, 0);
 
       const newRecord = {
         id: 'REC-' + Date.now(),
@@ -1586,7 +1783,7 @@
         farmerName: state.farmer.name,
         branch: state.branch,
         supervisor: state.supervisor.name,
-        date: today.displayShort || today.displayMedium,
+        date: state.headerDetails?.transactionNextDate ? formatApiDateForDisplay(state.headerDetails.transactionNextDate) : (today.displayShort || today.displayMedium),
         dateKey: today.key,
         age: nextAge,
         abw: abwNum,
@@ -1599,7 +1796,7 @@
         feedReceived: 0,
         feedIn: 0,
         feedOut: 0,
-        feedBal: document.getElementById('feedBal_starter') ? document.getElementById('feedBal_starter').textContent.replace('Bal: ', '') : '0.00',
+        feedBal: `${totalFeedBalBags.toLocaleString()} bags`,
         feeds: feedsBreakdown,
         mortReasons: mortBreakdown,
         badge: 'SAVED',
@@ -1613,7 +1810,6 @@
 
       // Confirmation modal
       if (confirm(`✅ Saved Successfully!\n\nDaily transaction for Farmer ${state.farmer.name} has been recorded.\n\nPress OK to view Broiler Record, or Cancel to stay.`)) {
-        renderBroilerRecords();
         goToScreen('recordsScreen');
       } else {
         document.getElementById('alreadyEnteredAlert').classList.remove('hidden');
@@ -1654,17 +1850,19 @@
         alert("Please select a Farmer Name first from the dropdown to view their Broiler Record.");
         return;
       }
-      renderBroilerRecords();
       goToScreen('recordsScreen');
     }
 
-    function renderBroilerRecords() {
+    async function renderBroilerRecords() {
       if (!state.farmer) return;
 
       const fName = state.farmer.name || 'Selected Farmer';
       const fId = state.farmer.id;
-      const branch = state.branch || 'KOLHAPUR';
-      const sup = state.supervisor ? state.supervisor.name : 'RAMESH PATIL';
+      const batchId = state.farmer.batchId || state.headerDetails?.batchId || '';
+      const batchName = state.headerDetails?.batchName || (batchId ? String(batchId) : '-');
+      const initialChicks = Number(state.headerDetails?.chicksHouse ?? 0);
+      const branch = state.branch || '';
+      const sup = state.supervisor ? state.supervisor.name : '';
 
       // Update header elements
       const nameEl = document.getElementById('recordsFarmerName');
@@ -1676,11 +1874,67 @@
       const supEl = document.getElementById('recordsSupervisorName');
       if (supEl) supEl.textContent = sup;
 
-      // Retrieve records strictly saved by the user for THIS farmer
-      const records = getBroilerRecordsForFarmer(fId);
+      const batchEl = document.getElementById('recordsBatchName');
+      if (batchEl) batchEl.textContent = batchName;
+
+      const chicksEl = document.getElementById('recordsInitialChicks');
+      if (chicksEl) chicksEl.textContent = initialChicks.toLocaleString();
 
       const tbody = document.getElementById('broilerRecordTableBody');
       if (!tbody) return;
+
+      const requestToken = ++state.broilerRecordsRequestToken;
+      let apiRecords = [];
+
+      if (fId && batchId) {
+        tbody.innerHTML = '<tr><td colspan="14" class="py-8 text-center text-xs text-slate-500 bg-white">Loading broiler records from server...</td></tr>';
+        try {
+          const qs = `FarmId=${encodeURIComponent(fId)}&FarmBatchId=${encodeURIComponent(batchId)}`;
+          let { response, data } = await fetchApiJson(`${BROILER_RECORDS_API_URL}?${qs}`, { method: 'GET' });
+          if (response.status === 405) {
+            ({ response, data } = await fetchApiJson(BROILER_RECORDS_API_URL, {
+              method: 'POST',
+              body: JSON.stringify({ farmId: Number(fId), farmBatch: Number(batchId) })
+            }));
+          }
+
+          if (requestToken !== state.broilerRecordsRequestToken) return;
+
+          if (response.ok) {
+            const rawRows = Array.isArray(data)
+              ? data
+              : (data && Array.isArray(data.items) ? data.items : (data && Array.isArray(data.data) ? data.data : []));
+            apiRecords = rawRows.map((row, idx) => ({
+              id: `API-${idx}`,
+              date: row.date || '-',
+              age: row.age ?? (idx + 1),
+              chicks: row.chicks ?? 0,
+              soldBirds: row.soldBirds ?? 0,
+              culls: row.culls ?? 0,
+              mortality: row.mort ?? row.mortality ?? 0,
+              cumMort: row.cumMort ?? 0,
+              feedUsed: Number(row.feedUsed ?? 0).toFixed(2),
+              feederFeed: Number(row.feederFeed ?? 0).toFixed(2),
+              actualWeight: Number(row.actualWeight ?? 0).toFixed(2),
+              feedReceived: Number(row.feedReceived ?? 0).toFixed(2),
+              feedIn: Number(row.feedIn ?? 0).toFixed(2),
+              feedOut: Number(row.feedOut ?? 0).toFixed(2),
+              feedBalance: row.feedBalance !== undefined && row.feedBalance !== null ? String(row.feedBalance) : '0',
+              isUserSaved: false
+            }));
+          }
+        } catch (err) {
+          if (requestToken !== state.broilerRecordsRequestToken) return;
+          console.error('BroilerRecords API error:', err);
+        }
+      }
+
+      if (requestToken !== state.broilerRecordsRequestToken) return;
+
+      const localRecords = getBroilerRecordsForFarmer(fId);
+      const apiDates = new Set(apiRecords.map(r => r.date));
+      const mergedLocal = localRecords.filter(r => !apiDates.has(r.date));
+      const records = [...apiRecords, ...mergedLocal];
 
       tbody.innerHTML = '';
 
@@ -1689,9 +1943,9 @@
           <tr>
             <td colspan="14" class="py-10 text-center text-slate-500 bg-white">
               <div class="text-3xl mb-1.5">📋</div>
-              <div class="font-bold text-sm text-[#092F3D]">No Entries Recorded Yet for ${fName}</div>
+              <div class="font-bold text-sm text-[#092F3D]">No Entries Recorded Yet for ${escapeHtml(fName)}</div>
               <div class="text-xs text-slate-400 mt-1 max-w-md mx-auto">
-                Only entries you save in the Daily Transaction Portal will be displayed in this ledger.
+                No broiler record entries returned for this farm batch yet.
               </div>
               <button onclick="goToScreen('dailyTransactionScreen')" class="mt-3 px-4 py-1.5 bg-[#C5DFE2] hover:bg-[#A4C2C5] border border-[#A4C2C5] text-[#092F3D] font-bold text-xs rounded shadow cursor-pointer transition">
                 + Enter Today's Transaction
@@ -1710,7 +1964,7 @@
 
         tr.innerHTML = `
           <td class="border border-slate-300 px-2.5 py-1.5 text-center font-medium">
-            ${r.date}
+            ${escapeHtml(r.date)}
             ${r.isUserSaved ? '<span class="ml-1.5 inline-block bg-emerald-600 text-white text-[9px] font-extrabold px-1.5 py-0.2 rounded shadow-xs">TODAY</span>' : ''}
           </td>
           <td class="border border-slate-300 px-2 py-1.5 text-center">${r.age}</td>
@@ -1725,7 +1979,7 @@
           <td class="border border-slate-300 px-2.5 py-1.5 text-center text-slate-600">${r.feedReceived}</td>
           <td class="border border-slate-300 px-2.5 py-1.5 text-center text-slate-600">${r.feedIn}</td>
           <td class="border border-slate-300 px-2.5 py-1.5 text-center text-slate-600">${r.feedOut}</td>
-          <td class="border border-slate-300 px-2.5 py-1.5 text-center font-semibold ${parseFloat(r.feedBalance) < 0 ? 'text-amber-700' : 'text-emerald-700'}">${r.feedBalance}</td>
+          <td class="border border-slate-300 px-2.5 py-1.5 text-center font-semibold ${parseFloat(r.feedBalance) < 0 ? 'text-amber-700' : 'text-emerald-700'}">${escapeHtml(r.feedBalance)}</td>
         `;
         tbody.appendChild(tr);
       });
@@ -1745,8 +1999,8 @@
       if (abwEl) abwEl.textContent = `${latest.actualWeight} g`;
     } else {
       if (ageEl) ageEl.textContent = '-';
-      if (birdsEl) birdsEl.textContent = document.getElementById('dispChicks') ? document.getElementById('dispChicks').textContent : '2,016';
-      if (mortEl) mortEl.textContent = '0';
+      if (birdsEl) birdsEl.textContent = document.getElementById('dispBirdBalance') ? document.getElementById('dispBirdBalance').textContent : '-';
+      if (mortEl) mortEl.textContent = document.getElementById('dispFarmTotalMort') ? document.getElementById('dispFarmTotalMort').textContent : '0';
       if (abwEl) abwEl.textContent = '-';
     }
   }
@@ -1947,9 +2201,11 @@
           return;
         }
 
+        const resolvedSupId = data.supId !== undefined && data.supId !== null ? data.supId : data.userId;
         const account = {
           id: data.userName || String(data.userId || username),
           userId: data.userId,
+          supId: resolvedSupId,
           username: data.userName || username,
           name: (data.supName || data.userName || username).trim(),
           emp: data.userName || String(data.userId || username),
@@ -1962,6 +2218,7 @@
         state.supervisor = {
           id: account.id,
           userId: account.userId,
+          supId: account.supId,
           name: account.name,
           emp: account.emp
         };
@@ -1991,6 +2248,9 @@
       state.branchId = null;
       state.supervisor = null;
       state.farmer = null;
+      state.farms = [];
+      state.headerDetails = null;
+      state.currentFeedItems = [];
 
       const modal = document.getElementById('branchModal');
       if (modal) modal.style.display = 'none';
@@ -2007,7 +2267,7 @@
 
     function handleCancelEntry() {
       if (confirm("Discard entered values and reset today's form?")) {
-        document.getElementById('abwInput').value = '1800';
+        document.getElementById('abwInput').value = '';
         document.getElementById('cullsInput').value = '0';
         document.getElementById('todayMortInput').value = '0';
 
@@ -2024,14 +2284,12 @@
           </div>
         `;
 
-        document.getElementById('feedInput_pre_starter').value = '0';
-        document.getElementById('feedInput_starter').value = '0';
-        document.getElementById('feedInput_finisher').value = '0';
-        document.getElementById('feedInput_post_finisher').value = '0';
-        document.getElementById('feederInput_pre_starter').value = '0';
-        document.getElementById('feederInput_starter').value = '0';
-        document.getElementById('feederInput_finisher').value = '0';
-        document.getElementById('feederInput_post_finisher').value = '0';
+        (state.currentFeedItems || []).forEach((_, idx) => {
+          const fInp = document.getElementById(`feedInput_item_${idx}`);
+          const fdInp = document.getElementById(`feederInput_item_${idx}`);
+          if (fInp) fInp.value = '0';
+          if (fdInp) fdInp.value = '0';
+        });
         updateCalculations();
       }
     }
