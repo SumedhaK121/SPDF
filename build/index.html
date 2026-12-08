@@ -1619,7 +1619,12 @@
 
     function isTransactionDateTooOld(dateKey) {
       const diff = getTransactionDateDiffFromToday(dateKey);
-      return diff !== null && diff > 3;
+      return diff !== null && diff > 4;
+    }
+
+    function isInvalidTransactionDate(dateKey) {
+      const diff = getTransactionDateDiffFromToday(dateKey);
+      return diff !== null && (diff > 4 || diff < 0);
     }
 
     function isEntryAlreadySavedForFarmDate(farmId, dateKey) {
@@ -1661,22 +1666,13 @@
       const farmId = state.farmer?.id;
       const dateKey = getEffectiveTransactionDateKey();
       const diffDays = getTransactionDateDiffFromToday(dateKey);
-      const isFuture = diffDays !== null && diffDays < 0;
-      const isTooOld = diffDays !== null && diffDays > 3;
+      const isInvalidDate = diffDays !== null && (diffDays > 4 || diffDays < 0);
       const alreadySaved = isEntryAlreadySavedForFarmDate(farmId, dateKey);
 
-      if (isFuture) {
+      if (isInvalidDate) {
         disableSaveButton(true);
         if (showModalIfBlocked) {
           openDateValidationModal('Date Validation Alert!!!', 'Invalid Transaction<br>Date!!!');
-        }
-      } else if (isTooOld) {
-        disableSaveButton(true);
-        if (showModalIfBlocked) {
-          openDateValidationModal(
-            'Date Validation Alert!!!',
-            '<div class="text-xl font-semibold text-black mb-1">More than 3 missed days!</div><div class="text-sm text-slate-700">Only 3 back days are allowed.<br>Please contact the office.</div>'
-          );
         }
       } else if (alreadySaved) {
         disableSaveButton(true);
@@ -1721,6 +1717,16 @@
         state.headerDetails = data;
         setOfflineCache(`header_${farmId}`, data);
         applyHeaderDetailsToUI(data);
+
+        const headerTxDateKey = normalizeToIsoDateKey(data.transactionNextDate);
+        if (isInvalidTransactionDate(headerTxDateKey)) {
+          state.currentFeedItems = [];
+          if (feedsContainer) {
+            feedsContainer.innerHTML = '<div class="p-3 text-center text-xs text-slate-600 border border-[#A4C2C5] rounded bg-slate-50">Invalid Transaction Date — feed entry is disabled.</div>';
+          }
+          updateCalculations();
+          return;
+        }
 
         const txDate = (data.transactionNextDate || getFormattedTodayDate().key).split('T')[0];
         const feedPayload = {
@@ -2037,15 +2043,8 @@
       }
 
       const targetDateKey = getEffectiveTransactionDateKey();
-      if (isTransactionDateFuture(targetDateKey)) {
+      if (isInvalidTransactionDate(targetDateKey)) {
         openDateValidationModal('Date Validation Alert!!!', 'Invalid Transaction<br>Date!!!');
-        return;
-      }
-      if (isTransactionDateTooOld(targetDateKey)) {
-        openDateValidationModal(
-          'Date Validation Alert!!!',
-          '<div class="text-xl font-semibold text-black mb-1">More than 3 missed days!</div><div class="text-sm text-slate-700">Only 3 back days are allowed.<br>Please contact the office.</div>'
-        );
         return;
       }
       if (isEntryAlreadySavedForFarmDate(state.farmer.id, targetDateKey)) {
