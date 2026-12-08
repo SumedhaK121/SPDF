@@ -167,11 +167,11 @@
       <div id="dateValidationModal" style="display: none;" class="fixed inset-0 bg-black/45 z-50 flex items-center justify-center p-4">
         <div class="bg-[#F4F6F8] w-full max-w-sm rounded shadow-2xl border border-[#7FAAC4] overflow-hidden">
           <div class="bg-[#7EA8C4] px-3 py-1.5 flex items-center justify-between text-black">
-            <span class="font-bold text-sm tracking-tight">Date Validation Alert!!!</span>
+            <span id="dateValidationModalTitle" class="font-bold text-sm tracking-tight">Date Validation Alert!!!</span>
             <button type="button" onclick="closeDateValidationModal()" class="text-[#3A5A70] hover:text-black font-bold text-base leading-none cursor-pointer px-1" aria-label="Close">×</button>
           </div>
           <div class="px-6 py-5 text-center bg-white">
-            <div class="text-2xl sm:text-3xl font-normal text-black leading-snug mb-5">Invalid Transaction<br>Date!!!</div>
+            <div id="dateValidationModalBody" class="text-2xl sm:text-3xl font-normal text-black leading-snug mb-5">Invalid Transaction<br>Date!!!</div>
             <button type="button" onclick="closeDateValidationModal()" class="px-5 py-1.5 bg-[#6E9BB8] hover:bg-[#5B89A7] text-white font-semibold text-xs rounded shadow-xs cursor-pointer transition">
               OK
             </button>
@@ -1599,15 +1599,42 @@
       return normalizeToIsoDateKey(raw);
     }
 
-    function isTransactionDateFuture(dateKey) {
+    function getTransactionDateDiffFromToday(dateKey) {
       const normalized = normalizeToIsoDateKey(dateKey);
-      if (!normalized) return false;
+      if (!normalized) return null;
       const todayKey = getFormattedTodayDate().key;
-      return normalized > todayKey;
+      const tMatch = todayKey.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      const dMatch = normalized.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      if (!tMatch || !dMatch) return null;
+      const todayUtc = Date.UTC(Number(tMatch[1]), Number(tMatch[2]) - 1, Number(tMatch[3]));
+      const txUtc = Date.UTC(Number(dMatch[1]), Number(dMatch[2]) - 1, Number(dMatch[3]));
+      // Positive = missed days in the past; 0 = today; Negative = future date
+      return Math.round((todayUtc - txUtc) / 86400000);
     }
 
-    function openDateValidationModal() {
+    function isTransactionDateFuture(dateKey) {
+      const diff = getTransactionDateDiffFromToday(dateKey);
+      return diff !== null && diff < 0;
+    }
+
+    function isTransactionDateTooOld(dateKey) {
+      const diff = getTransactionDateDiffFromToday(dateKey);
+      return diff !== null && diff > 3;
+    }
+
+    function isEntryAlreadySavedForFarmDate(farmId, dateKey) {
+      if (!farmId || !dateKey) return false;
+      return (state.savedRecords || []).some(
+        r => String(r.farmerId) === String(farmId) && String(r.dateKey) === String(dateKey)
+      );
+    }
+
+    function openDateValidationModal(title = 'Date Validation Alert!!!', bodyHtml = 'Invalid Transaction<br>Date!!!') {
       const modal = document.getElementById('dateValidationModal');
+      const titleEl = document.getElementById('dateValidationModalTitle');
+      const bodyEl = document.getElementById('dateValidationModalBody');
+      if (titleEl) titleEl.textContent = title;
+      if (bodyEl) bodyEl.innerHTML = bodyHtml;
       if (modal) modal.style.display = 'flex';
     }
 
@@ -1616,31 +1643,68 @@
       if (modal) modal.style.display = 'none';
     }
 
-    function updateTransactionDateGuard(showModalIfFuture = false) {
-      const alertBox = document.getElementById('alreadyEnteredAlert');
+    function disableSaveButton(disabled) {
       const saveBtn = document.getElementById('saveBtn');
-      const dateKey = getEffectiveTransactionDateKey();
-      const todayKey = getFormattedTodayDate().key;
-      const isFuture = isTransactionDateFuture(dateKey);
-
-      if (saveBtn) {
-        saveBtn.disabled = false;
+      if (!saveBtn) return;
+      saveBtn.disabled = disabled;
+      if (disabled) {
+        saveBtn.classList.add('opacity-50', 'cursor-not-allowed');
+      } else {
         saveBtn.classList.remove('opacity-50', 'cursor-not-allowed');
       }
+    }
+
+    function updateTransactionDateGuard(showModalIfBlocked = false) {
+      const alertBox = document.getElementById('alreadyEnteredAlert');
+      const farmId = state.farmer?.id;
+      const dateKey = getEffectiveTransactionDateKey();
+      const todayKey = getFormattedTodayDate().key;
+      const diffDays = getTransactionDateDiffFromToday(dateKey);
+      const isFuture = diffDays !== null && diffDays < 0;
+      const isTooOld = diffDays !== null && diffDays > 3;
+      const alreadySaved = isEntryAlreadySavedForFarmDate(farmId, dateKey);
 
       if (isFuture) {
+        disableSaveButton(true);
         if (alertBox) {
           const msgDiv = alertBox.querySelector('div');
           if (msgDiv) {
-            msgDiv.innerHTML = `<strong>Invalid Transaction Date!!!</strong> Transaction date <strong>${escapeHtml(formatApiDateForDisplay(dateKey))}</strong> is ahead of today's date (<strong>${escapeHtml(formatApiDateForDisplay(todayKey))}</strong>). Entry will be allowed on ${escapeHtml(formatApiDateForDisplay(dateKey))}.`;
+            msgDiv.innerHTML = `<strong>Invalid Transaction Date!!!</strong> Transaction date <strong>${escapeHtml(formatApiDateForDisplay(dateKey))}</strong> is ahead of today's date (<strong>${escapeHtml(formatApiDateForDisplay(todayKey))}</strong>). Entry will be supported on ${escapeHtml(formatApiDateForDisplay(dateKey))}.`;
           }
           alertBox.classList.remove('hidden');
         }
-        if (showModalIfFuture) {
-          openDateValidationModal();
+        if (showModalIfBlocked) {
+          openDateValidationModal('Date Validation Alert!!!', 'Invalid Transaction<br>Date!!!');
         }
-      } else if (alertBox) {
-        alertBox.classList.add('hidden');
+      } else if (isTooOld) {
+        disableSaveButton(true);
+        if (alertBox) {
+          const msgDiv = alertBox.querySelector('div');
+          if (msgDiv) {
+            msgDiv.innerHTML = `<strong>Back-Date Limit Exceeded (${diffDays} days pending):</strong> Pending date <strong>${escapeHtml(formatApiDateForDisplay(dateKey))}</strong> is more than 3 days behind today. Only up to 3 missed days are allowed—please contact the office.`;
+          }
+          alertBox.classList.remove('hidden');
+        }
+        if (showModalIfBlocked) {
+          openDateValidationModal(
+            'Date Validation Alert!!!',
+            `<div class="text-xl font-semibold text-black mb-1">More than 3 missed days!</div><div class="text-sm text-slate-700">Only 3 back days are allowed.<br>Please contact the office.</div>`
+          );
+        }
+      } else if (alreadySaved) {
+        disableSaveButton(true);
+        if (alertBox) {
+          const msgDiv = alertBox.querySelector('div');
+          if (msgDiv) {
+            msgDiv.innerHTML = `<strong>Already entered for ${escapeHtml(formatApiDateForDisplay(dateKey))}.</strong> Only one transaction per farmer per batch per day is allowed.`;
+          }
+          alertBox.classList.remove('hidden');
+        }
+      } else {
+        disableSaveButton(false);
+        if (alertBox) {
+          alertBox.classList.add('hidden');
+        }
       }
     }
 
@@ -1991,7 +2055,18 @@
 
       const targetDateKey = getEffectiveTransactionDateKey();
       if (isTransactionDateFuture(targetDateKey)) {
-        openDateValidationModal();
+        openDateValidationModal('Date Validation Alert!!!', 'Invalid Transaction<br>Date!!!');
+        return;
+      }
+      if (isTransactionDateTooOld(targetDateKey)) {
+        openDateValidationModal(
+          'Date Validation Alert!!!',
+          '<div class="text-xl font-semibold text-black mb-1">More than 3 missed days!</div><div class="text-sm text-slate-700">Only 3 back days are allowed.<br>Please contact the office.</div>'
+        );
+        return;
+      }
+      if (isEntryAlreadySavedForFarmDate(state.farmer.id, targetDateKey)) {
+        alert(`⚠️ Blocked: Already entered for ${formatApiDateForDisplay(targetDateKey)}. Only one transaction per farmer per batch per day is allowed.`);
         return;
       }
 
@@ -2154,6 +2229,8 @@
       // Confirmation modal
       if (confirm(`✅ Saved Successfully!\n\nDaily transaction for Farmer ${state.farmer.name} has been recorded.\n${syncNote}\n\nPress OK to view Broiler Record, or Cancel to stay.`)) {
         goToScreen('recordsScreen');
+      } else {
+        updateTransactionDateGuard(false);
       }
     }
 
