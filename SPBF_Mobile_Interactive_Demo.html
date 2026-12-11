@@ -1229,16 +1229,12 @@
         ensureMortalityReasonsLoaded()
       ]);
 
-      // Pre-select first farmer so form directly opens
+      // Keep "--select farmer--" selected so supervisor explicitly chooses a farmer
       const fSel = document.getElementById('farmerSelect');
-      if (fSel && fSel.options.length > 1) {
-        fSel.selectedIndex = 1;
-        const firstVal = fSel.options[1].value || fSel.value;
-        fSel.value = firstVal;
-        handleFarmerSelect(firstVal);
-      } else {
-        handleFarmerSelect('');
+      if (fSel) {
+        fSel.value = '';
       }
+      handleFarmerSelect('');
 
       updateHeaderAndBanner();
     }
@@ -1313,7 +1309,7 @@
 
         if (!response.ok) {
           fSel.innerHTML = '<option value="">--select farmer--</option>';
-          setSelectPromptMessage('<span class="text-red-700 font-semibold">Unable to load farms from server. Please try again.</span>');
+          setSelectPromptMessage('<span class="text-slate-600">No farms available right now.</span>');
           return;
         }
 
@@ -1362,7 +1358,7 @@
           setSelectPromptMessage('<span class="text-amber-800 font-semibold">Offline mode: loaded cached farms from local storage.</span>');
         } else {
           fSel.innerHTML = '<option value="">--select farmer--</option>';
-          setSelectPromptMessage('<span class="text-red-700 font-semibold">Unable to reach farms server. Please check your connection.</span>');
+          setSelectPromptMessage('<span class="text-slate-600">Offline mode: no cached farms saved yet.</span>');
         }
       } finally {
         if (requestToken === state.farmsRequestToken) {
@@ -1513,7 +1509,8 @@
             <div class="grid grid-cols-2 gap-2">
               <div>
                 <label class="block text-[11px] font-bold text-black mb-1">Feed Consumed (kg)</label>
-                <input type="number" id="feedInput_item_${idx}" value="0" min="0" ${isActive ? 'oninput="updateCalculations()"' : 'readonly disabled'} class="w-full h-9 px-2 ${isActive ? 'bg-[#FFFCF9] border-2 border-[#34AADC] text-black' : 'bg-[#DCE1E2] border border-[#A4C2C5] text-slate-600 cursor-not-allowed select-none'} rounded font-bold text-sm focus:outline-none">
+                <input type="number" id="feedInput_item_${idx}" value="0" min="0" ${isActive ? `max="${bal}" oninput="updateCalculations()"` : 'readonly disabled'} class="w-full h-9 px-2 ${isActive ? 'bg-[#FFFCF9] border-2 border-[#34AADC] text-black' : 'bg-[#DCE1E2] border border-[#A4C2C5] text-slate-600 cursor-not-allowed select-none'} rounded font-bold text-sm focus:outline-none">
+                <p id="feedError_item_${idx}" class="hidden text-[11px] font-semibold text-amber-700 mt-1"></p>
               </div>
               <div>
                 <label class="block text-[11px] font-bold text-black mb-1">Feeder Feed (kg)</label>
@@ -1659,6 +1656,56 @@
       }
     }
 
+    function validateFeedConsumedInputs() {
+      const items = Array.isArray(state.currentFeedItems) ? state.currentFeedItems : [];
+      const invalidMessages = [];
+
+      items.forEach((item, idx) => {
+        const inp = document.getElementById(`feedInput_item_${idx}`);
+        const errEl = document.getElementById(`feedError_item_${idx}`);
+        const baseBal = Number(item.feedBalance ?? 0);
+        const isActive = baseBal > 0;
+        if (!inp || !isActive) {
+          if (errEl) {
+            errEl.textContent = '';
+            errEl.classList.add('hidden');
+          }
+          return;
+        }
+
+        const rawVal = parseFloat(inp.value || '0');
+        const val = isNaN(rawVal) ? 0 : rawVal;
+        const itemName = item.item_name || `Feed ${idx + 1}`;
+        let msg = '';
+
+        if (val < 0) {
+          msg = 'Feed Consumed cannot be negative.';
+          invalidMessages.push(`${itemName}: Feed Consumed cannot be negative.`);
+        } else if (val > baseBal) {
+          msg = `Must be <= Feed Balance (${baseBal.toLocaleString()} bags).`;
+          invalidMessages.push(`Feed Consumed (${val}) cannot exceed Feed Balance (${baseBal}) for ${itemName}.`);
+        }
+
+        if (msg) {
+          inp.classList.remove('border-[#34AADC]', 'bg-[#FFFCF9]');
+          inp.classList.add('border-amber-500', 'bg-amber-50');
+          if (errEl) {
+            errEl.textContent = msg;
+            errEl.classList.remove('hidden');
+          }
+        } else {
+          inp.classList.remove('border-amber-500', 'bg-amber-50');
+          inp.classList.add('border-[#34AADC]', 'bg-[#FFFCF9]');
+          if (errEl) {
+            errEl.textContent = '';
+            errEl.classList.add('hidden');
+          }
+        }
+      });
+
+      return { isValid: invalidMessages.length === 0, errors: invalidMessages };
+    }
+
     function updateTransactionDateGuard(showModalIfBlocked = false) {
       const alertBox = document.getElementById('alreadyEnteredAlert');
       if (alertBox) alertBox.classList.add('hidden');
@@ -1668,6 +1715,7 @@
       const diffDays = getTransactionDateDiffFromToday(dateKey);
       const isInvalidDate = diffDays !== null && (diffDays > 4 || diffDays < 0);
       const alreadySaved = isEntryAlreadySavedForFarmDate(farmId, dateKey);
+      const feedCheck = validateFeedConsumedInputs();
 
       if (isInvalidDate) {
         disableSaveButton(true);
@@ -1682,6 +1730,8 @@
             `<div class="text-xl font-semibold text-black mb-1">Already entered for ${escapeHtml(formatApiDateForDisplay(dateKey))}</div><div class="text-sm text-slate-700">Only one transaction per farmer per batch per day is allowed.</div>`
           );
         }
+      } else if (!feedCheck.isValid) {
+        disableSaveButton(true);
       } else {
         disableSaveButton(false);
       }
@@ -1708,8 +1758,8 @@
           const isNoBatch = response.status === 404 || response.status === 204 || !data;
           if (feedsContainer) {
             feedsContainer.innerHTML = isNoBatch
-              ? '<div class="p-3 text-center text-xs text-amber-800 border border-amber-300 rounded bg-amber-50">No active batch / header details available for this farm.</div>'
-              : '<div class="p-3 text-center text-xs text-red-700 border border-red-300 rounded bg-red-50">Unable to load farm header details from server.</div>';
+              ? '<div class="p-3 text-center text-xs text-slate-600 border border-[#A4C2C5] rounded bg-slate-50">No active batch / header details available for this farm.</div>'
+              : '<div class="p-3 text-center text-xs text-slate-600 border border-[#A4C2C5] rounded bg-slate-50">No active batch / farm details available.</div>';
           }
           return;
         }
@@ -1717,16 +1767,6 @@
         state.headerDetails = data;
         setOfflineCache(`header_${farmId}`, data);
         applyHeaderDetailsToUI(data);
-
-        const headerTxDateKey = normalizeToIsoDateKey(data.transactionNextDate);
-        if (isInvalidTransactionDate(headerTxDateKey)) {
-          state.currentFeedItems = [];
-          if (feedsContainer) {
-            feedsContainer.innerHTML = '<div class="p-3 text-center text-xs text-slate-600 border border-[#A4C2C5] rounded bg-slate-50">Invalid Transaction Date — feed entry is disabled.</div>';
-          }
-          updateCalculations();
-          return;
-        }
 
         const txDate = (data.transactionNextDate || getFormattedTodayDate().key).split('T')[0];
         const feedPayload = {
@@ -1756,7 +1796,7 @@
           } else {
             state.currentFeedItems = [];
             if (feedsContainer) {
-              feedsContainer.innerHTML = '<div class="p-3 text-center text-xs text-red-700 border border-red-300 rounded bg-red-50">Unable to load feed details from server.</div>';
+              feedsContainer.innerHTML = '<div class="p-3 text-center text-xs text-slate-600 border border-[#A4C2C5] rounded bg-slate-50">No feed details available for this farm batch.</div>';
             }
           }
           updateCalculations();
@@ -1802,7 +1842,7 @@
         } else {
           state.currentFeedItems = [];
           if (feedsContainer) {
-            feedsContainer.innerHTML = '<div class="p-3 text-center text-xs text-red-700 border border-red-300 rounded bg-red-50">Unable to reach server for farm feed details.</div>';
+            feedsContainer.innerHTML = '<div class="p-3 text-center text-xs text-slate-600 border border-[#A4C2C5] rounded bg-slate-50">No offline feed details available for this farm.</div>';
           }
         }
         updateCalculations();
@@ -2007,21 +2047,25 @@
       if (Array.isArray(state.currentFeedItems) && state.currentFeedItems.length > 0) {
         state.currentFeedItems.forEach((item, idx) => {
           const inp = document.getElementById(`feedInput_item_${idx}`);
-          const fVal = Math.max(0, parseInt(inp?.value || 0, 10) || 0);
+          const parsedVal = parseFloat(inp?.value || '0');
+          const fVal = Math.max(0, isNaN(parsedVal) ? 0 : parsedVal);
           totalFeedToday += fVal;
 
           const baseBal = Number(item.feedBalance ?? 0);
-          const liveBal = Math.max(0, baseBal - fVal);
+          const liveBal = Math.max(0, Number((baseBal - fVal).toFixed(3)));
           const balEl = document.getElementById(`feedBal_item_${idx}`);
           if (balEl) balEl.textContent = `Bal: ${liveBal.toLocaleString()} bags`;
         });
       }
 
+      const formattedTotalFeed = Number(totalFeedToday.toFixed(3));
       // Grand Total Today Feed Consumed across all feeds
       const gFeedEl = document.getElementById('grandFeedTotal');
-      if (gFeedEl) gFeedEl.textContent = `${totalFeedToday} bags`;
+      if (gFeedEl) gFeedEl.textContent = `${formattedTotalFeed} bags`;
       const dispTotalFeedEl = document.getElementById('dispTotalFeedToday');
-      if (dispTotalFeedEl) dispTotalFeedEl.textContent = `${totalFeedToday} bags`;
+      if (dispTotalFeedEl) dispTotalFeedEl.textContent = `${formattedTotalFeed} bags`;
+
+      updateTransactionDateGuard(false);
     }
 
     function computeFlockAgeFromHeader(header, fallbackAge = 1) {
@@ -2077,19 +2121,27 @@
         return;
       }
 
+      const feedValidation = validateFeedConsumedInputs();
+      if (!feedValidation.isValid) {
+        alert("Validation Error: " + feedValidation.errors[0]);
+        return;
+      }
+
       const culls = parseInt(document.getElementById('cullsInput').value || 0, 10);
-      const totalFeedToday = parseInt(document.getElementById('grandFeedTotal').textContent, 10) || 0;
+      const totalFeedToday = parseFloat(document.getElementById('grandFeedTotal').textContent) || 0;
 
       // Capture dynamic feeds breakdown
       const feedsBreakdown = (state.currentFeedItems || []).map((item, idx) => {
         const balEl = document.getElementById(`feedBal_item_${idx}`);
+        const consumedVal = parseFloat(document.getElementById(`feedInput_item_${idx}`)?.value || '0') || 0;
+        const feederVal = parseFloat(document.getElementById(`feederInput_item_${idx}`)?.value || '0') || 0;
         return {
           lineItemId: item.fd_line_item_id,
           name: item.item_name || `Feed ${idx + 1}`,
           supply: Number(item.feedSupply ?? 0),
           cumConsumed: Number(item.totalConsumption ?? 0),
-          todayConsumed: parseInt(document.getElementById(`feedInput_item_${idx}`)?.value || 0, 10),
-          feederFeed: parseInt(document.getElementById(`feederInput_item_${idx}`)?.value || 0, 10),
+          todayConsumed: consumedVal,
+          feederFeed: feederVal,
           balance: balEl ? balEl.textContent.replace('Bal: ', '') : `${Number(item.feedBalance ?? 0)} bags`
         };
       });
