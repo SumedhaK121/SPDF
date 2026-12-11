@@ -74,6 +74,17 @@
       background: #CBD5E1;
       border-radius: 3px;
     }
+
+    /* Remove up/down number spinner arrows so users can type directly */
+    input[type="number"]::-webkit-outer-spin-button,
+    input[type="number"]::-webkit-inner-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+    input[type="number"] {
+      -moz-appearance: textfield;
+      appearance: textfield;
+    }
   </style>
 </head>
 <body class="bg-[#EEF3F4] text-[#092F3D]">
@@ -295,7 +306,7 @@
                 <div>
                   <label class="block font-bold text-black mb-1 text-[11px]">Total Culls</label>
                   <div class="relative">
-                    <input type="number" id="cullsInput" value="0" min="0" placeholder="0" oninput="updateCalculations()" class="w-full h-9 px-2.5 bg-[#FFFCF9] border border-[#A4C2C5] rounded font-bold text-black text-xs focus:outline-none">
+                    <input type="number" id="cullsInput" value="" min="0" placeholder="0" oninput="updateCalculations()" class="w-full h-9 px-2.5 bg-[#FFFCF9] border border-[#A4C2C5] rounded font-bold text-black text-xs focus:outline-none">
                     <span class="absolute right-2 top-2 text-slate-400 font-bold text-[10px]">birds</span>
                   </div>
                 </div>
@@ -392,12 +403,12 @@
                   </div>
                   <div class="grid grid-cols-2 gap-2">
                     <div>
-                      <label class="block text-[11px] font-bold text-black mb-1">Feed Consumed (kg)</label>
-                      <input type="number" id="feedInput_pre_starter" value="0" oninput="updateCalculations()" class="w-full h-9 px-2 bg-[#FFFCF9] border border-[#A4C2C5] rounded font-bold text-black text-sm focus:outline-none">
+                      <label class="block text-[11px] font-bold text-black mb-1">Feed Consumed (bags)</label>
+                      <input type="number" id="feedInput_pre_starter" value="" placeholder="0" oninput="updateCalculations()" class="w-full h-9 px-2 bg-[#FFFCF9] border border-[#A4C2C5] rounded font-bold text-black text-sm focus:outline-none">
                     </div>
                     <div>
-                      <label class="block text-[11px] font-bold text-black mb-1">Feeder Feed (kg)</label>
-                      <input type="number" id="feederInput_pre_starter" value="0" class="w-full h-9 px-2 bg-[#FFFCF9] border border-[#A4C2C5] rounded font-bold text-black text-sm focus:outline-none">
+                      <label class="block text-[11px] font-bold text-black mb-1">Feeder Feed (bags)</label>
+                      <input type="number" id="feederInput_pre_starter" value="" placeholder="0" class="w-full h-9 px-2 bg-[#FFFCF9] border border-[#A4C2C5] rounded font-bold text-black text-sm focus:outline-none">
                     </div>
                   </div>
                 </div>
@@ -430,12 +441,12 @@
                   </div>
                   <div class="grid grid-cols-2 gap-2">
                     <div>
-                      <label class="block text-[11px] font-bold text-black mb-1">Feed Consumed (kg)</label>
-                      <input type="number" id="feedInput_starter" value="180" oninput="updateCalculations()" class="w-full h-9 px-2 bg-[#FFFCF9] border-2 border-[#34AADC] rounded font-bold text-black text-sm focus:outline-none">
+                      <label class="block text-[11px] font-bold text-black mb-1">Feed Consumed (bags)</label>
+                      <input type="number" id="feedInput_starter" value="" placeholder="0" oninput="updateCalculations()" class="w-full h-9 px-2 bg-[#FFFCF9] border-2 border-[#34AADC] rounded font-bold text-black text-sm focus:outline-none">
                     </div>
                     <div>
-                      <label class="block text-[11px] font-bold text-black mb-1">Feeder Feed (kg)</label>
-                      <input type="number" id="feederInput_starter" value="25" class="w-full h-9 px-2 bg-[#FFFCF9] border border-[#A4C2C5] rounded font-bold text-black text-sm focus:outline-none">
+                      <label class="block text-[11px] font-bold text-black mb-1">Feeder Feed (bags)</label>
+                      <input type="number" id="feederInput_starter" value="" placeholder="0" class="w-full h-9 px-2 bg-[#FFFCF9] border border-[#A4C2C5] rounded font-bold text-black text-sm focus:outline-none">
                     </div>
                   </div>
                 </div>
@@ -468,12 +479,12 @@
                   </div>
                   <div class="grid grid-cols-2 gap-2">
                     <div>
-                      <label class="block text-[11px] font-bold text-black mb-1">Feed Consumed (kg)</label>
-                      <input type="number" id="feedInput_finisher" value="0" oninput="updateCalculations()" class="w-full h-9 px-2 bg-[#FFFCF9] border border-[#A4C2C5] rounded font-bold text-black text-sm focus:outline-none">
+                      <label class="block text-[11px] font-bold text-black mb-1">Feed Consumed (bags)</label>
+                      <input type="number" id="feedInput_finisher" value="" placeholder="0" oninput="updateCalculations()" class="w-full h-9 px-2 bg-[#FFFCF9] border border-[#A4C2C5] rounded font-bold text-black text-sm focus:outline-none">
                     </div>
                     <div>
-                      <label class="block text-[11px] font-bold text-black mb-1">Feeder Feed (kg)</label>
-                      <input type="number" id="feederInput_finisher" value="0" class="w-full h-9 px-2 bg-[#FFFCF9] border border-[#A4C2C5] rounded font-bold text-black text-sm focus:outline-none">
+                      <label class="block text-[11px] font-bold text-black mb-1">Feeder Feed (bags)</label>
+                      <input type="number" id="feederInput_finisher" value="" placeholder="0" class="w-full h-9 px-2 bg-[#FFFCF9] border border-[#A4C2C5] rounded font-bold text-black text-sm focus:outline-none">
                     </div>
                   </div>
                 </div>
@@ -506,12 +517,12 @@
                   </div>
                   <div class="grid grid-cols-2 gap-2">
                     <div>
-                      <label class="block text-[11px] font-bold text-black mb-1">Feed Consumed (kg)</label>
-                      <input type="number" id="feedInput_post_finisher" value="0" oninput="updateCalculations()" class="w-full h-9 px-2 bg-[#FFFCF9] border border-[#A4C2C5] rounded font-bold text-black text-sm focus:outline-none">
+                      <label class="block text-[11px] font-bold text-black mb-1">Feed Consumed (bags)</label>
+                      <input type="number" id="feedInput_post_finisher" value="" placeholder="0" oninput="updateCalculations()" class="w-full h-9 px-2 bg-[#FFFCF9] border border-[#A4C2C5] rounded font-bold text-black text-sm focus:outline-none">
                     </div>
                     <div>
-                      <label class="block text-[11px] font-bold text-black mb-1">Feeder Feed (kg)</label>
-                      <input type="number" id="feederInput_post_finisher" value="0" class="w-full h-9 px-2 bg-[#FFFCF9] border border-[#A4C2C5] rounded font-bold text-black text-sm focus:outline-none">
+                      <label class="block text-[11px] font-bold text-black mb-1">Feeder Feed (bags)</label>
+                      <input type="number" id="feederInput_post_finisher" value="" placeholder="0" class="w-full h-9 px-2 bg-[#FFFCF9] border border-[#A4C2C5] rounded font-bold text-black text-sm focus:outline-none">
                     </div>
                   </div>
                 </div>
@@ -557,7 +568,7 @@
                     <option>Leg Problem</option>
                     <option>Other</option>
                   </select>
-                  <input type="number" value="0" min="0" oninput="handleReasonQtyInput()" class="w-20 h-9 text-center bg-[#FFFCF9] border border-[#A4C2C5] rounded font-bold text-black mort-qty focus:outline-none">
+                  <input type="number" value="" min="0" placeholder="0" oninput="handleReasonQtyInput()" class="w-20 h-9 text-center bg-[#FFFCF9] border border-[#A4C2C5] rounded font-bold text-black mort-qty focus:outline-none">
                   <button class="w-8 h-9 text-slate-300 font-bold cursor-default">-</button>
                 </div>
               </div>
@@ -1508,13 +1519,13 @@
             </div>
             <div class="grid grid-cols-2 gap-2">
               <div>
-                <label class="block text-[11px] font-bold text-black mb-1">Feed Consumed (kg)</label>
-                <input type="number" id="feedInput_item_${idx}" value="0" min="0" ${isActive ? `max="${bal}" oninput="updateCalculations()"` : 'readonly disabled'} class="w-full h-9 px-2 ${isActive ? 'bg-[#FFFCF9] border-2 border-[#34AADC] text-black' : 'bg-[#DCE1E2] border border-[#A4C2C5] text-slate-600 cursor-not-allowed select-none'} rounded font-bold text-sm focus:outline-none">
+                <label class="block text-[11px] font-bold text-black mb-1">Feed Consumed (bags)</label>
+                <input type="number" id="feedInput_item_${idx}" value="${isActive ? '' : '0'}" placeholder="0" min="0" ${isActive ? `max="${bal}" oninput="updateCalculations()"` : 'readonly disabled'} class="w-full h-9 px-2 ${isActive ? 'bg-[#FFFCF9] border-2 border-[#34AADC] text-black' : 'bg-[#DCE1E2] border border-[#A4C2C5] text-slate-600 cursor-not-allowed select-none'} rounded font-bold text-sm focus:outline-none">
                 <p id="feedError_item_${idx}" class="hidden text-[11px] font-semibold text-amber-700 mt-1"></p>
               </div>
               <div>
-                <label class="block text-[11px] font-bold text-black mb-1">Feeder Feed (kg)</label>
-                <input type="number" id="feederInput_item_${idx}" value="0" min="0" ${isActive ? '' : 'readonly disabled'} class="w-full h-9 px-2 ${isActive ? 'bg-[#FFFCF9] border border-[#A4C2C5] text-black' : 'bg-[#DCE1E2] border border-[#A4C2C5] text-slate-600 cursor-not-allowed select-none'} rounded font-bold text-sm focus:outline-none">
+                <label class="block text-[11px] font-bold text-black mb-1">Feeder Feed (bags)</label>
+                <input type="number" id="feederInput_item_${idx}" value="${isActive ? '' : '0'}" placeholder="0" min="0" ${isActive ? '' : 'readonly disabled'} class="w-full h-9 px-2 ${isActive ? 'bg-[#FFFCF9] border border-[#A4C2C5] text-black' : 'bg-[#DCE1E2] border border-[#A4C2C5] text-slate-600 cursor-not-allowed select-none'} rounded font-bold text-sm focus:outline-none">
               </div>
             </div>
           </div>
@@ -1898,7 +1909,7 @@
       const abwEl = document.getElementById('abwInput');
       if (abwEl) abwEl.value = '';
       const cullsEl = document.getElementById('cullsInput');
-      if (cullsEl) cullsEl.value = '0';
+      if (cullsEl) cullsEl.value = '';
       const todayMortEl = document.getElementById('todayMortInput');
       if (todayMortEl) todayMortEl.value = '0';
       const mortContainer = document.getElementById('mortRowsContainer');
@@ -1909,7 +1920,7 @@
             <select onchange="updateCalculations()" class="flex-1 h-9 bg-[#FFFCF9] border border-[#A4C2C5] rounded px-2 font-medium text-black">
               ${buildMortReasonOptionsHtml()}
             </select>
-            <input type="number" value="0" min="0" oninput="handleReasonQtyInput()" class="w-20 h-9 text-center bg-[#FFFCF9] border border-[#A4C2C5] rounded font-bold text-black mort-qty focus:outline-none">
+            <input type="number" value="" min="0" placeholder="0" oninput="handleReasonQtyInput()" class="w-20 h-9 text-center bg-[#FFFCF9] border border-[#A4C2C5] rounded font-bold text-black mort-qty focus:outline-none">
             <button class="w-8 h-9 text-slate-300 font-bold cursor-default">-</button>
           </div>
         `;
@@ -1965,7 +1976,7 @@
         <select onchange="updateCalculations()" class="flex-1 h-9 bg-[#FFFCF9] border border-[#A4C2C5] rounded px-2 font-medium text-black">
           ${buildMortReasonOptionsHtml()}
         </select>
-        <input type="number" value="0" min="0" oninput="handleReasonQtyInput()" class="w-20 h-9 text-center bg-[#FFFCF9] border border-[#A4C2C5] rounded font-bold text-black mort-qty focus:outline-none">
+        <input type="number" value="" min="0" placeholder="0" oninput="handleReasonQtyInput()" class="w-20 h-9 text-center bg-[#FFFCF9] border border-[#A4C2C5] rounded font-bold text-black mort-qty focus:outline-none">
         <button onclick="removeMortRow(this)" class="w-8 h-9 text-red-500 font-bold hover:bg-red-50 rounded">✕</button>
       `;
       container.appendChild(div);
@@ -2734,7 +2745,7 @@
     function handleCancelEntry() {
       if (confirm("Discard entered values and reset today's form?")) {
         document.getElementById('abwInput').value = '';
-        document.getElementById('cullsInput').value = '0';
+        document.getElementById('cullsInput').value = '';
         document.getElementById('todayMortInput').value = '0';
 
         // Reset mortality rows to 1 single clean row
@@ -2745,7 +2756,7 @@
             <select onchange="updateCalculations()" class="flex-1 h-9 bg-[#FFFCF9] border border-[#A4C2C5] rounded px-2 font-medium text-black">
               ${buildMortReasonOptionsHtml()}
             </select>
-            <input type="number" value="0" min="0" oninput="handleReasonQtyInput()" class="w-20 h-9 text-center bg-[#FFFCF9] border border-[#A4C2C5] rounded font-bold text-black mort-qty focus:outline-none">
+            <input type="number" value="" min="0" placeholder="0" oninput="handleReasonQtyInput()" class="w-20 h-9 text-center bg-[#FFFCF9] border border-[#A4C2C5] rounded font-bold text-black mort-qty focus:outline-none">
             <button class="w-8 h-9 text-slate-300 font-bold cursor-default">-</button>
           </div>
         `;
@@ -2753,8 +2764,8 @@
         (state.currentFeedItems || []).forEach((_, idx) => {
           const fInp = document.getElementById(`feedInput_item_${idx}`);
           const fdInp = document.getElementById(`feederInput_item_${idx}`);
-          if (fInp) fInp.value = '0';
-          if (fdInp) fdInp.value = '0';
+          if (fInp) fInp.value = fInp.disabled ? '0' : '';
+          if (fdInp) fdInp.value = fdInp.disabled ? '0' : '';
         });
         updateCalculations();
       }

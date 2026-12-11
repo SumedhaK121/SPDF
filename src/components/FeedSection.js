@@ -71,7 +71,7 @@ export default function FeedSection({
               {/* Editable Fields Row (Read-only when feed balance is 0) */}
               <View style={styles.inputsRow}>
                 <View style={styles.inputCol}>
-                  <Text style={styles.inputLabel}>Feed Consumed (kg)</Text>
+                  <Text style={styles.inputLabel}>Feed Consumed (bags)</Text>
                   <View style={[styles.inputWrapper, !isFeedEditable && styles.inputWrapperDisabled]}>
                     <TextInput
                       style={[styles.textInput, !isFeedEditable && styles.textInputDisabled]}
@@ -86,7 +86,7 @@ export default function FeedSection({
                 </View>
 
                 <View style={styles.inputCol}>
-                  <Text style={styles.inputLabel}>Feeder Feed (kg)</Text>
+                  <Text style={styles.inputLabel}>Feeder Feed (bags)</Text>
                   <View style={[styles.inputWrapper, !isFeedEditable && styles.inputWrapperDisabled]}>
                     <TextInput
                       style={[styles.textInput, !isFeedEditable && styles.textInputDisabled]}
