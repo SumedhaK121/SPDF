@@ -377,28 +377,31 @@
                 
                 <!-- FEED 1: PRE-STARTER -->
                 <div class="border border-[#A4C2C5] rounded p-2.5 bg-white shadow-sm">
-                  <div class="flex justify-between items-center pb-1.5 border-b border-slate-100 mb-2">
+                  <div class="pb-1.5 border-b border-slate-100 mb-2">
                     <span class="font-bold text-sm text-[#092F3D] flex items-center gap-1.5">
                       <span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span> 1. Pre-Starter
                     </span>
-                    <span class="bg-sky-50 border border-[#34AADC] text-sky-800 text-[11px] font-bold px-2 py-0.5 rounded" id="feedBal_pre_starter">Bal: 0 bags</span>
                   </div>
-                  <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 mb-2">
+                  <div class="grid grid-cols-3 sm:grid-cols-5 gap-1.5 mb-2">
                     <div class="bg-[#DCE1E2] border border-[#A4C2C5] p-1.5 rounded">
-                      <span class="text-[10px] font-bold text-slate-700 block">Total Supply</span>
+                      <span class="text-[10px] font-bold text-slate-700 block truncate">Total Supply</span>
                       <span class="font-bold text-black text-xs">800 bags</span>
                     </div>
                     <div class="bg-[#DCE1E2] border border-[#A4C2C5] p-1.5 rounded">
-                      <span class="text-[10px] font-bold text-slate-700 block">Feed In</span>
+                      <span class="text-[10px] font-bold text-slate-700 block truncate">Feed In</span>
                       <span class="font-bold text-black text-xs">0 bags</span>
                     </div>
                     <div class="bg-[#DCE1E2] border border-[#A4C2C5] p-1.5 rounded">
-                      <span class="text-[10px] font-bold text-slate-700 block">Feed Out</span>
+                      <span class="text-[10px] font-bold text-slate-700 block truncate">Feed Out</span>
                       <span class="font-bold text-black text-xs">0 bags</span>
                     </div>
                     <div class="bg-[#DCE1E2] border border-[#A4C2C5] p-1.5 rounded">
-                      <span class="text-[10px] font-bold text-slate-700 block">Total Consumed</span>
+                      <span class="text-[10px] font-bold text-slate-700 block truncate">Total Consumed</span>
                       <span class="font-bold text-black text-xs">800 bags</span>
+                    </div>
+                    <div class="col-span-2 sm:col-span-1 bg-slate-50 border border-[#A4C2C5] p-1.5 rounded flex flex-col justify-center">
+                      <span class="text-[10px] font-bold text-slate-600 block">Feed Balance</span>
+                      <span class="font-extrabold text-slate-800 text-sm leading-tight" id="feedBal_pre_starter">0 bags</span>
                     </div>
                   </div>
                   <div class="grid grid-cols-2 gap-2">
@@ -415,28 +418,31 @@
 
                 <!-- FEED 2: STARTER (Active in current batch stage) -->
                 <div class="border-2 border-[#34AADC] rounded p-2.5 bg-sky-50/20 shadow-sm">
-                  <div class="flex justify-between items-center pb-1.5 border-b border-sky-100 mb-2">
+                  <div class="pb-1.5 border-b border-sky-100 mb-2">
                     <span class="font-bold text-sm text-[#092F3D] flex items-center gap-1.5">
                       <span class="w-2.5 h-2.5 rounded-full bg-sky-500"></span> 2. Starter <span class="text-[10px] bg-sky-100 text-sky-800 px-1.5 py-0.2 rounded font-normal">Active</span>
                     </span>
-                    <span class="bg-sky-50 border border-[#34AADC] text-sky-800 text-[11px] font-bold px-2 py-0.5 rounded" id="feedBal_starter">Bal: 1,300 bags</span>
                   </div>
-                  <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 mb-2">
+                  <div class="grid grid-cols-3 sm:grid-cols-5 gap-1.5 mb-2">
                     <div class="bg-[#DCE1E2] border border-[#A4C2C5] p-1.5 rounded">
-                      <span class="text-[10px] font-bold text-slate-700 block">Total Supply</span>
+                      <span class="text-[10px] font-bold text-slate-700 block truncate">Total Supply</span>
                       <span class="font-bold text-black text-xs">2,800 bags</span>
                     </div>
                     <div class="bg-[#DCE1E2] border border-[#A4C2C5] p-1.5 rounded">
-                      <span class="text-[10px] font-bold text-slate-700 block">Feed In</span>
+                      <span class="text-[10px] font-bold text-slate-700 block truncate">Feed In</span>
                       <span class="font-bold text-black text-xs">0 bags</span>
                     </div>
                     <div class="bg-[#DCE1E2] border border-[#A4C2C5] p-1.5 rounded">
-                      <span class="text-[10px] font-bold text-slate-700 block">Feed Out</span>
+                      <span class="text-[10px] font-bold text-slate-700 block truncate">Feed Out</span>
                       <span class="font-bold text-black text-xs">0 bags</span>
                     </div>
                     <div class="bg-[#DCE1E2] border border-[#A4C2C5] p-1.5 rounded">
-                      <span class="text-[10px] font-bold text-slate-700 block">Total Consumed</span>
+                      <span class="text-[10px] font-bold text-slate-700 block truncate">Total Consumed</span>
                       <span class="font-bold text-black text-xs">1,320 bags</span>
+                    </div>
+                    <div class="col-span-2 sm:col-span-1 bg-sky-50 border-2 border-[#34AADC] p-1.5 rounded flex flex-col justify-center">
+                      <span class="text-[10px] font-bold text-sky-800 block">Feed Balance</span>
+                      <span class="font-extrabold text-sky-900 text-sm leading-tight" id="feedBal_starter">1,300 bags</span>
                     </div>
                   </div>
                   <div class="grid grid-cols-2 gap-2">
@@ -453,28 +459,31 @@
 
                 <!-- FEED 3: FINISHER -->
                 <div class="border border-[#A4C2C5] rounded p-2.5 bg-white shadow-sm">
-                  <div class="flex justify-between items-center pb-1.5 border-b border-slate-100 mb-2">
+                  <div class="pb-1.5 border-b border-slate-100 mb-2">
                     <span class="font-bold text-sm text-[#092F3D] flex items-center gap-1.5">
                       <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span> 3. Finisher
                     </span>
-                    <span class="bg-sky-50 border border-[#34AADC] text-sky-800 text-[11px] font-bold px-2 py-0.5 rounded" id="feedBal_finisher">Bal: 3,500 bags</span>
                   </div>
-                  <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 mb-2">
+                  <div class="grid grid-cols-3 sm:grid-cols-5 gap-1.5 mb-2">
                     <div class="bg-[#DCE1E2] border border-[#A4C2C5] p-1.5 rounded">
-                      <span class="text-[10px] font-bold text-slate-700 block">Total Supply</span>
+                      <span class="text-[10px] font-bold text-slate-700 block truncate">Total Supply</span>
                       <span class="font-bold text-black text-xs">3,500 bags</span>
                     </div>
                     <div class="bg-[#DCE1E2] border border-[#A4C2C5] p-1.5 rounded">
-                      <span class="text-[10px] font-bold text-slate-700 block">Feed In</span>
+                      <span class="text-[10px] font-bold text-slate-700 block truncate">Feed In</span>
                       <span class="font-bold text-black text-xs">0 bags</span>
                     </div>
                     <div class="bg-[#DCE1E2] border border-[#A4C2C5] p-1.5 rounded">
-                      <span class="text-[10px] font-bold text-slate-700 block">Feed Out</span>
+                      <span class="text-[10px] font-bold text-slate-700 block truncate">Feed Out</span>
                       <span class="font-bold text-black text-xs">0 bags</span>
                     </div>
                     <div class="bg-[#DCE1E2] border border-[#A4C2C5] p-1.5 rounded">
-                      <span class="text-[10px] font-bold text-slate-700 block">Total Consumed</span>
+                      <span class="text-[10px] font-bold text-slate-700 block truncate">Total Consumed</span>
                       <span class="font-bold text-black text-xs">0 bags</span>
+                    </div>
+                    <div class="col-span-2 sm:col-span-1 bg-sky-50 border-2 border-[#34AADC] p-1.5 rounded flex flex-col justify-center">
+                      <span class="text-[10px] font-bold text-sky-800 block">Feed Balance</span>
+                      <span class="font-extrabold text-sky-900 text-sm leading-tight" id="feedBal_finisher">3,500 bags</span>
                     </div>
                   </div>
                   <div class="grid grid-cols-2 gap-2">
@@ -491,28 +500,31 @@
 
                 <!-- FEED 4: POST-FINISHER -->
                 <div class="border border-[#A4C2C5] rounded p-2.5 bg-white shadow-sm">
-                  <div class="flex justify-between items-center pb-1.5 border-b border-slate-100 mb-2">
+                  <div class="pb-1.5 border-b border-slate-100 mb-2">
                     <span class="font-bold text-sm text-[#092F3D] flex items-center gap-1.5">
                       <span class="w-2.5 h-2.5 rounded-full bg-purple-500"></span> 4. Post-Finisher
                     </span>
-                    <span class="bg-sky-50 border border-[#34AADC] text-sky-800 text-[11px] font-bold px-2 py-0.5 rounded" id="feedBal_post_finisher">Bal: 1,200 bags</span>
                   </div>
-                  <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 mb-2">
+                  <div class="grid grid-cols-3 sm:grid-cols-5 gap-1.5 mb-2">
                     <div class="bg-[#DCE1E2] border border-[#A4C2C5] p-1.5 rounded">
-                      <span class="text-[10px] font-bold text-slate-700 block">Total Supply</span>
+                      <span class="text-[10px] font-bold text-slate-700 block truncate">Total Supply</span>
                       <span class="font-bold text-black text-xs">1,200 bags</span>
                     </div>
                     <div class="bg-[#DCE1E2] border border-[#A4C2C5] p-1.5 rounded">
-                      <span class="text-[10px] font-bold text-slate-700 block">Feed In</span>
+                      <span class="text-[10px] font-bold text-slate-700 block truncate">Feed In</span>
                       <span class="font-bold text-black text-xs">0 bags</span>
                     </div>
                     <div class="bg-[#DCE1E2] border border-[#A4C2C5] p-1.5 rounded">
-                      <span class="text-[10px] font-bold text-slate-700 block">Feed Out</span>
+                      <span class="text-[10px] font-bold text-slate-700 block truncate">Feed Out</span>
                       <span class="font-bold text-black text-xs">0 bags</span>
                     </div>
                     <div class="bg-[#DCE1E2] border border-[#A4C2C5] p-1.5 rounded">
-                      <span class="text-[10px] font-bold text-slate-700 block">Total Consumed</span>
+                      <span class="text-[10px] font-bold text-slate-700 block truncate">Total Consumed</span>
                       <span class="font-bold text-black text-xs">0 bags</span>
+                    </div>
+                    <div class="col-span-2 sm:col-span-1 bg-sky-50 border-2 border-[#34AADC] p-1.5 rounded flex flex-col justify-center">
+                      <span class="text-[10px] font-bold text-sky-800 block">Feed Balance</span>
+                      <span class="font-extrabold text-sky-900 text-sm leading-tight" id="feedBal_post_finisher">1,200 bags</span>
                     </div>
                   </div>
                   <div class="grid grid-cols-2 gap-2">
@@ -1493,28 +1505,32 @@
 
         return `
           <div class="${isActive ? 'border-2 border-[#34AADC] bg-sky-50/20' : 'border border-[#A4C2C5] bg-white'} rounded p-2.5 shadow-sm">
-            <div class="flex justify-between items-center pb-1.5 border-b ${isActive ? 'border-sky-100' : 'border-slate-100'} mb-2">
-              <span class="font-bold text-sm text-[#092F3D] flex items-center gap-1.5">
-                <span class="w-2.5 h-2.5 rounded-full ${dotColor}"></span> ${idx + 1}. ${name}
+            <div class="pb-1.5 border-b ${isActive ? 'border-sky-100' : 'border-slate-100'} mb-2">
+              <span class="font-bold text-sm text-[#092F3D] flex items-center gap-1.5 leading-snug">
+                <span class="w-2.5 h-2.5 rounded-full shrink-0 ${dotColor}"></span>
+                <span>${idx + 1}. ${name}</span>
               </span>
-              <span class="bg-sky-50 border border-[#34AADC] text-sky-800 text-[11px] font-bold px-2 py-0.5 rounded" id="feedBal_item_${idx}">Bal: ${bal.toLocaleString()} bags</span>
             </div>
-            <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 mb-2">
+            <div class="grid grid-cols-3 sm:grid-cols-5 gap-1.5 mb-2">
               <div class="bg-[#DCE1E2] border border-[#A4C2C5] p-1.5 rounded">
-                <span class="text-[10px] font-bold text-slate-700 block">Total Supply</span>
+                <span class="text-[10px] font-bold text-slate-700 block truncate">Total Supply</span>
                 <span class="font-bold text-black text-xs">${supply.toLocaleString()} bags</span>
               </div>
               <div class="bg-[#DCE1E2] border border-[#A4C2C5] p-1.5 rounded">
-                <span class="text-[10px] font-bold text-slate-700 block">Feed In</span>
+                <span class="text-[10px] font-bold text-slate-700 block truncate">Feed In</span>
                 <span class="font-bold text-black text-xs">${feedIn.toLocaleString()} bags</span>
               </div>
               <div class="bg-[#DCE1E2] border border-[#A4C2C5] p-1.5 rounded">
-                <span class="text-[10px] font-bold text-slate-700 block">Feed Out</span>
+                <span class="text-[10px] font-bold text-slate-700 block truncate">Feed Out</span>
                 <span class="font-bold text-black text-xs">${feedOut.toLocaleString()} bags</span>
               </div>
               <div class="bg-[#DCE1E2] border border-[#A4C2C5] p-1.5 rounded">
-                <span class="text-[10px] font-bold text-slate-700 block">Total Consumed</span>
+                <span class="text-[10px] font-bold text-slate-700 block truncate">Total Consumed</span>
                 <span class="font-bold text-black text-xs">${totalConsumed.toLocaleString()} bags</span>
+              </div>
+              <div class="col-span-2 sm:col-span-1 ${isActive ? 'bg-sky-50 border-2 border-[#34AADC]' : 'bg-slate-50 border border-[#A4C2C5]'} p-1.5 rounded flex flex-col justify-center">
+                <span class="text-[10px] font-bold ${isActive ? 'text-sky-800' : 'text-slate-600'} block">Feed Balance</span>
+                <span class="font-extrabold ${isActive ? 'text-sky-900' : 'text-slate-800'} text-sm leading-tight" id="feedBal_item_${idx}">${bal.toLocaleString()} bags</span>
               </div>
             </div>
             <div class="grid grid-cols-2 gap-2">
@@ -2065,7 +2081,7 @@
           const baseBal = Number(item.feedBalance ?? 0);
           const liveBal = Math.max(0, Number((baseBal - fVal).toFixed(3)));
           const balEl = document.getElementById(`feedBal_item_${idx}`);
-          if (balEl) balEl.textContent = `Bal: ${liveBal.toLocaleString()} bags`;
+          if (balEl) balEl.textContent = `${liveBal.toLocaleString()} bags`;
         });
       }
 
