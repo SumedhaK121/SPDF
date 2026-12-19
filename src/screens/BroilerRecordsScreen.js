@@ -21,8 +21,10 @@ import {
   Modal,
 } from 'react-native';
 import { colors, typography, layout, spacing } from '../theme';
+import { appConfig } from '../config/appConfig';
 import { useSession } from '../context/SessionContext';
 import { broilerRecordService } from '../services/broilerRecordService';
+import { transactionService } from '../services/transactionService';
 import AppBar from '../components/AppBar';
 import SelectionSummary from '../components/SelectionSummary';
 import BroilerRecordCard from '../components/BroilerRecordCard';
@@ -43,16 +45,60 @@ export default function BroilerRecordsScreen({ navigation }) {
   const [activeFilter, setActiveFilter] = useState({ fromDate: '', toDate: '' });
 
   const loadRecords = useCallback(async (filterObj = activeFilter) => {
-    if (!activeFarm || !activeBatch) return;
+    if (!activeFarm) {
+      setLoading(false);
+      setRefreshing(false);
+      return;
+    }
 
     try {
       setLoading(true);
-      const data = await broilerRecordService.getBroilerRecords(
-        activeFarm.id,
-        activeBatch.batchNumber,
-        filterObj
-      );
-      setRecords(data);
+      if (appConfig.USE_LIVE_MOBILE_API) {
+        const farmIdNum = activeFarm.farmId ?? activeFarm.id;
+        const batchNum = activeBatch?.batchNumber ?? activeBatch?.id;
+        const [apiRes, localSaved] = await Promise.all([
+          batchNum
+            ? broilerRecordService.getLiveBroilerRecords(farmIdNum, batchNum)
+            : Promise.resolve({ records: [] }),
+          transactionService.getLiveSavedRecords(),
+        ]);
+
+        const apiRows = (apiRes.records || []).map(r => ({
+          ...r,
+          displayDate: r.date,
+          cumulativeMortality: r.cumMort,
+        }));
+        const apiDates = new Set(apiRows.map(r => r.date));
+
+        const matchingLocal = (localSaved || [])
+          .filter(r => String(r.farmerId) === String(farmIdNum))
+          .filter(r => !apiDates.has(r.date))
+          .map(s => ({
+            ...s,
+            displayDate: s.date,
+            mortality: s.mort,
+            cumulativeMortality: s.cumMort,
+            feedUsed: s.feedToday,
+            actualWeight: s.abw,
+            feedBalance: String(s.feedBal || '0').replace(/\s*bags$/i, ''),
+          }));
+
+        let merged = [...matchingLocal, ...apiRows];
+        if (filterObj.fromDate) {
+          merged = merged.filter(r => (r.dateKey || r.date) >= filterObj.fromDate);
+        }
+        if (filterObj.toDate) {
+          merged = merged.filter(r => (r.dateKey || r.date) <= filterObj.toDate);
+        }
+        setRecords(merged);
+      } else if (activeBatch) {
+        const data = await broilerRecordService.getBroilerRecords(
+          activeFarm.id,
+          activeBatch.batchNumber,
+          filterObj
+        );
+        setRecords(data);
+      }
     } catch (err) {
       console.warn('[BroilerRecordsScreen] Error loading records:', err);
     } finally {
@@ -161,8 +207,9 @@ export default function BroilerRecordsScreen({ navigation }) {
               onViewDetails={() =>
                 navigation.navigate('BroilerRecordDetail', {
                   recordId: item.id,
-                  farmId: activeFarm.id,
-                  batchNumber: activeBatch.batchNumber,
+                  farmId: activeFarm.farmId || activeFarm.id,
+                  batchNumber: activeBatch?.batchNumber || activeBatch?.id,
+                  record: item,
                 })
               }
             />

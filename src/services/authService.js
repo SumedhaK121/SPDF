@@ -5,12 +5,84 @@
  * In API Mode: Throws "API not configured" with TODO for Axios endpoint.
  */
 
-import { appConfig } from '../config/appConfig';
-import { apiConfig } from '../config/apiConfig';
-import { apiClient } from './apiClient';
-import { storageService } from './storageService';
+import { appConfig } from '../config/appConfig.js';
+import { apiConfig } from '../config/apiConfig.js';
+import { storageService } from './storageService.js';
 
 export const authService = {
+  /**
+   * Authenticates directly against the live SPBF Azure backend (/Login/LoginUser).
+   */
+  async loginLive(username, password) {
+    const cleanUser = String(username || '').trim();
+    const cleanPass = String(password || '').trim();
+
+    if (!cleanUser || !cleanPass) {
+      throw new Error('Please enter both Username / Emp ID and Password.');
+    }
+
+    const { apiClient } = await import('./apiClient.js');
+    let response;
+    try {
+      response = await apiClient.post(apiConfig.ENDPOINTS.LOGIN, {
+        username: cleanUser,
+        password: cleanPass,
+      });
+    } catch (err) {
+      const status = err?.response?.status;
+      const serverData = err?.response?.data;
+      if (status === 400 || status === 401) {
+        throw new Error(
+          (serverData && (serverData.message || serverData.title)) ||
+            'Invalid username or password. Please check your credentials and try again.'
+        );
+      }
+      throw new Error(
+        (serverData && (serverData.message || serverData.title)) ||
+          'Unable to reach the login server. Please check your internet connection.'
+      );
+    }
+
+    const data = response?.data;
+    if (!data || (!data.userId && !data.userName)) {
+      throw new Error('Invalid response received from login server.');
+    }
+
+    const rawBranches = Array.isArray(data.branches) ? data.branches : [];
+    const branches = rawBranches
+      .map(b => ({
+        id: b?.branchId !== undefined && b?.branchId !== null ? b.branchId : null,
+        branchId: b?.branchId !== undefined && b?.branchId !== null ? b.branchId : null,
+        name: String(b?.branchName ?? '').trim(),
+        branchName: String(b?.branchName ?? '').trim(),
+      }))
+      .filter(b => b.name);
+
+    if (branches.length === 0) {
+      throw new Error('No branches are assigned to this supervisor account.');
+    }
+
+    const resolvedSupId = data.supId !== undefined && data.supId !== null ? data.supId : data.userId;
+    const empCode = data.userName || String(data.userId || cleanUser);
+    const sessionUser = {
+      id: empCode,
+      userId: data.userId,
+      supId: resolvedSupId,
+      username: empCode,
+      employeeId: empCode,
+      emp: empCode,
+      name: String(data.supName || data.userName || cleanUser).trim(),
+      displayName: String(data.supName || data.userName || cleanUser).trim(),
+      branches,
+      role: 'Supervisor',
+      isDemoSession: false,
+      loginTimestamp: new Date().toISOString(),
+    };
+
+    await storageService.setItem(appConfig.storageKeys.AUTH_SESSION, sessionUser);
+    return sessionUser;
+  },
+
   async login(username, password) {
     const cleanUser = String(username || '').trim();
     const cleanPass = String(password || '').trim();
@@ -20,33 +92,7 @@ export const authService = {
     }
 
     if (appConfig.DATA_MODE === 'api') {
-      const response = await apiClient.post(apiConfig.ENDPOINTS.LOGIN, {
-        username: cleanUser,
-        password: cleanPass,
-      });
-      const data = response.data;
-      if (!data || (!data.userId && !data.userName)) {
-        throw new Error('Invalid response received from login server.');
-      }
-      const branches = Array.isArray(data.branches)
-        ? data.branches.map(b => ({
-            branchId: b.branchId,
-            branchName: b.branchName,
-          }))
-        : [];
-      const sessionUser = {
-        userId: data.userId,
-        supId: data.supId !== undefined && data.supId !== null ? data.supId : data.userId,
-        username: data.userName || cleanUser,
-        employeeId: data.userName || String(data.userId || cleanUser),
-        displayName: data.supName || data.userName || cleanUser,
-        branches,
-        role: 'Supervisor',
-        isDemoSession: false,
-        loginTimestamp: new Date().toISOString(),
-      };
-      await storageService.setItem(appConfig.storageKeys.AUTH_SESSION, sessionUser);
-      return sessionUser;
+      return this.loginLive(cleanUser, cleanPass);
     }
 
     // Simulate realistic network delay for demo

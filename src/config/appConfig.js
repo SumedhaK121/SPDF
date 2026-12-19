@@ -10,8 +10,9 @@ export const appConfig = {
 
   // DATA_MODE controls whether the app runs offline with local storage or connects to API
   // 'demo': offline mock service layer with AsyncStorage persistence
-  // 'api': real backend mode (Axios calls - throws 'API not configured' in demo)
+  // 'api': real backend mode (Axios calls)
   DATA_MODE: 'demo',
+  USE_LIVE_MOBILE_API: true,
 
   // Demo credentials - explicitly labelled as demo/fictional
   demoAuth: {
@@ -26,7 +27,9 @@ export const appConfig = {
     AUTH_SESSION: '@spbf_auth_session',
     ACTIVE_SELECTION: '@spbf_active_selection',
     TRANSACTIONS: '@spbf_daily_transactions',
+    LIVE_SAVED_RECORDS: '@spbf_live_saved_records_v1',
     PENDING_SYNC_QUEUE: '@spbf_pending_sync_queue_v1',
+    OFFLINE_CACHE: '@spbf_offline_cache_v1',
     FEED_LEDGER: '@spbf_feed_ledger',
     BATCHES: '@spbf_batches',
     APP_INITIALIZED: '@spbf_demo_initialized_v1',

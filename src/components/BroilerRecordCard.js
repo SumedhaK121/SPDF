@@ -18,20 +18,49 @@ export default function BroilerRecordCard({
   onViewDetails,
 }) {
   const isSaved = !record.isSampleData;
+  const syncStatus = record.syncStatus;
+  const badgeLabel = syncStatus === 'SYNCED'
+    ? 'SYNCED'
+    : syncStatus === 'PENDING'
+    ? 'PENDING SYNC'
+    : isSaved
+    ? 'RECORD'
+    : 'SAMPLE';
 
   return (
     <View style={styles.card}>
       {/* Top Header: Date, Age & Status Badge */}
       <View style={styles.headerRow}>
         <View style={styles.dateAgeWrapper}>
-          <Text style={styles.dateText}>{record.displayDate}</Text>
+          <Text style={styles.dateText}>{record.displayDate || record.date}</Text>
           <Text style={styles.ageBadge}>Age: {record.age} days</Text>
         </View>
 
-        {/* Badge: SAVED vs SAMPLE */}
-        <View style={[styles.badge, isSaved ? styles.badgeSaved : styles.badgeSample]}>
-          <Text style={[styles.badgeText, isSaved ? styles.badgeTextSaved : styles.badgeTextSample]}>
-            {isSaved ? 'SAVED' : 'SAMPLE'}
+        <View
+          style={[
+            styles.badge,
+            syncStatus === 'SYNCED'
+              ? { backgroundColor: '#DCFCE7', borderWidth: 1, borderColor: '#86EFAC' }
+              : syncStatus === 'PENDING'
+              ? { backgroundColor: '#FEF3C7', borderWidth: 1, borderColor: '#FCD34D' }
+              : isSaved
+              ? styles.badgeSaved
+              : styles.badgeSample,
+          ]}
+        >
+          <Text
+            style={[
+              styles.badgeText,
+              syncStatus === 'SYNCED'
+                ? { color: '#166534' }
+                : syncStatus === 'PENDING'
+                ? { color: '#92400E' }
+                : isSaved
+                ? styles.badgeTextSaved
+                : styles.badgeTextSample,
+            ]}
+          >
+            {badgeLabel}
           </Text>
         </View>
       </View>
@@ -59,7 +88,7 @@ export default function BroilerRecordCard({
 
         <View style={styles.metricItem}>
           <Text style={styles.metricLabel}>Cum. Mort</Text>
-          <Text style={styles.metricValue}>{record.cumulativeMortality}</Text>
+          <Text style={styles.metricValue}>{record.cumulativeMortality ?? record.cumMort ?? 0}</Text>
         </View>
 
         <View style={styles.metricItem}>

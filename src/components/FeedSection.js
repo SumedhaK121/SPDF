@@ -20,6 +20,7 @@ export default function FeedSection({
   onChangeInput,
   hasExcludedLateFeed = false,
   excludedLateFeedKg = 0,
+  emptyMessage = '',
 }) {
   return (
     <View style={styles.container}>
@@ -29,42 +30,87 @@ export default function FeedSection({
       </View>
 
       <View style={styles.contentBody}>
+        {feedCards.length === 0 && emptyMessage ? (
+          <View style={styles.neutralInfoBox}>
+            <Text style={styles.neutralInfoText}>{emptyMessage}</Text>
+          </View>
+        ) : null}
+
         {feedCards.map((card, idx) => {
-          const typeId = card.feedTypeId;
-          const openingBalance = Number(card.feedBalance || 0) + Number(card.feedConsumedToday || 0);
-          const isFeedEditable = openingBalance > 0;
-          const currentConsumed = isFeedEditable ? (inputs[typeId]?.consumed || '') : '0';
-          const currentFeeder = isFeedEditable ? (inputs[typeId]?.feederFeed || '') : '0';
+          const typeId = String(card.feedTypeId ?? idx);
+          const baseBalance = Number(card.baseBalance ?? card.feedBalance ?? 0);
+          const isFeedEditable = baseBalance > 0;
+          const currentConsumed = isFeedEditable ? (inputs[typeId]?.consumed ?? '') : '0';
+          const currentFeeder = isFeedEditable ? (inputs[typeId]?.feederFeed ?? '') : '0';
+          const enteredNum = parseFloat(currentConsumed || '0') || 0;
+          const liveBalance = Math.max(0, Number((baseBalance - enteredNum).toFixed(3)));
+          const isOverBalance = isFeedEditable && enteredNum > baseBalance;
+          const isNegative = isFeedEditable && enteredNum < 0;
+          const fieldError = isNegative
+            ? 'Feed Consumed cannot be negative.'
+            : isOverBalance
+            ? `Must be <= Feed Balance (${baseBalance.toLocaleString()} bags).`
+            : '';
 
           return (
-            <View key={typeId || idx} style={styles.feedCard}>
-              {/* Feed Card Title */}
+            <View
+              key={typeId || idx}
+              style={[
+                styles.feedCard,
+                !isFeedEditable && styles.feedCardInactive,
+              ]}
+            >
+              {/* Full-width Feed Card Title */}
               <View style={styles.feedCardHeader}>
-                <Text style={styles.feedCardTitle}>{card.feedName}</Text>
-                <View style={styles.balanceBadge}>
-                  <Text style={styles.balanceBadgeText}>
-                    Bal: {card.feedBalance} bags
-                  </Text>
-                </View>
+                <Text style={styles.feedCardTitle} numberOfLines={2}>
+                  {idx + 1}. {card.feedName}
+                </Text>
               </View>
 
-              {/* Read-Only Stats Grid */}
-              <View style={styles.statsGrid}>
-                <View style={styles.statBox}>
+              {/* Row 1 (3 boxes across): Total Supply | Feed In | Feed Out */}
+              <View style={styles.threeBoxRow}>
+                <View style={styles.threeBoxCell}>
                   <Text style={styles.statLabel}>Total Supply</Text>
                   <Text style={styles.statValue}>{card.totalSupply} bags</Text>
                 </View>
-                <View style={styles.statBox}>
-                  <Text style={styles.statLabel}>Feed IN</Text>
+                <View style={styles.threeBoxCell}>
+                  <Text style={styles.statLabel}>Feed In</Text>
                   <Text style={styles.statValue}>{card.feedIn} bags</Text>
                 </View>
-                <View style={styles.statBox}>
+                <View style={styles.threeBoxCell}>
                   <Text style={styles.statLabel}>Feed Out</Text>
                   <Text style={styles.statValue}>{card.feedOut} bags</Text>
                 </View>
-                <View style={styles.statBox}>
+              </View>
+
+              {/* Row 2 (aligned below): Total Consumed (1 col) + Feed Balance (2 cols wide) */}
+              <View style={styles.secondStatsRow}>
+                <View style={styles.consumedBox}>
                   <Text style={styles.statLabel}>Total Consumed</Text>
                   <Text style={styles.statValue}>{card.totalConsumed} bags</Text>
+                </View>
+                <View
+                  style={[
+                    styles.balanceWideBox,
+                    isFeedEditable ? styles.balanceWideActive : styles.balanceWideInactive,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.balanceWideLabel,
+                      isFeedEditable ? styles.balanceWideLabelActive : null,
+                    ]}
+                  >
+                    Feed Balance
+                  </Text>
+                  <Text
+                    style={[
+                      styles.balanceWideValue,
+                      isFeedEditable ? styles.balanceWideValueActive : null,
+                    ]}
+                  >
+                    {liveBalance.toLocaleString()} bags
+                  </Text>
                 </View>
               </View>
 
@@ -72,7 +118,14 @@ export default function FeedSection({
               <View style={styles.inputsRow}>
                 <View style={styles.inputCol}>
                   <Text style={styles.inputLabel}>Feed Consumed (bags)</Text>
-                  <View style={[styles.inputWrapper, !isFeedEditable && styles.inputWrapperDisabled]}>
+                  <View
+                    style={[
+                      styles.inputWrapper,
+                      isFeedEditable && styles.inputWrapperEditableActive,
+                      !isFeedEditable && styles.inputWrapperDisabled,
+                      Boolean(fieldError) && styles.inputWrapperError,
+                    ]}
+                  >
                     <TextInput
                       style={[styles.textInput, !isFeedEditable && styles.textInputDisabled]}
                       keyboardType="numeric"
@@ -83,6 +136,7 @@ export default function FeedSection({
                       placeholderTextColor="#888888"
                     />
                   </View>
+                  {fieldError ? <Text style={styles.feedErrorText}>{fieldError}</Text> : null}
                 </View>
 
                 <View style={styles.inputCol}>
@@ -155,51 +209,116 @@ const styles = StyleSheet.create({
     padding: spacing.sm,
     marginBottom: spacing.sm,
   },
+  feedCardInactive: {
+    borderWidth: 1,
+    borderColor: colors.panelBorder,
+  },
   feedCardHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
     marginBottom: spacing.xs + 2,
     borderBottomWidth: 1,
     borderBottomColor: '#EEF4F5',
-    paddingBottom: 4,
+    paddingBottom: 6,
   },
   feedCardTitle: {
+    flex: 1,
     fontSize: typography.fontSize.subtitle,
     fontWeight: typography.fontWeight.bold,
     color: colors.sectionHeaderText,
   },
-  balanceBadge: {
-    backgroundColor: '#E7F7FF',
-    paddingHorizontal: spacing.xs + 4,
-    paddingVertical: 2,
-    borderRadius: 3,
+  neutralInfoBox: {
+    padding: 12,
+    backgroundColor: '#F8FAFC',
     borderWidth: 1,
-    borderColor: colors.tableBorder,
+    borderColor: colors.panelBorder,
+    borderRadius: layout.borderRadius.xs,
+    alignItems: 'center',
   },
-  balanceBadgeText: {
-    fontSize: typography.fontSize.tiny,
-    fontWeight: typography.fontWeight.bold,
-    color: '#006699',
+  neutralInfoText: {
+    fontSize: typography.fontSize.small,
+    color: '#475569',
+    textAlign: 'center',
   },
-  statsGrid: {
+  threeBoxRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     justifyContent: 'space-between',
-    marginBottom: spacing.xs,
+    gap: 6,
+    marginBottom: 6,
   },
-  statBox: {
-    width: '48%',
-    backgroundColor: colors.inputReadOnly, // Grey #DCE1E2
+  threeBoxCell: {
+    flex: 1,
+    backgroundColor: colors.inputReadOnly,
     borderWidth: 1,
     borderColor: colors.panelBorder,
     borderRadius: layout.borderRadius.xs,
     padding: 6,
-    marginBottom: 6,
+  },
+  secondStatsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 6,
+    marginBottom: 8,
+  },
+  consumedBox: {
+    flex: 1,
+    backgroundColor: colors.inputReadOnly,
+    borderWidth: 1,
+    borderColor: colors.panelBorder,
+    borderRadius: layout.borderRadius.xs,
+    padding: 6,
+  },
+  balanceWideBox: {
+    flex: 2,
+    borderRadius: layout.borderRadius.xs,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    justifyContent: 'center',
+  },
+  balanceWideActive: {
+    backgroundColor: '#F0F9FF',
+    borderWidth: 1.5,
+    borderColor: colors.tableBorder,
+  },
+  balanceWideInactive: {
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: colors.panelBorder,
+  },
+  balanceWideLabel: {
+    fontSize: typography.fontSize.tiny,
+    fontWeight: typography.fontWeight.bold,
+    color: '#475569',
+  },
+  balanceWideLabelActive: {
+    color: '#075985',
+  },
+  balanceWideValue: {
+    fontSize: typography.fontSize.subtitle,
+    fontWeight: '800',
+    color: '#1E293B',
+    marginTop: 1,
+  },
+  balanceWideValueActive: {
+    color: '#0C4A6E',
+  },
+  inputWrapperEditableActive: {
+    borderWidth: 1.5,
+    borderColor: colors.tableBorder,
+  },
+  inputWrapperError: {
+    borderColor: '#D97706',
+    backgroundColor: '#FFFBEB',
+  },
+  feedErrorText: {
+    fontSize: typography.fontSize.tiny,
+    color: '#B45309',
+    fontWeight: typography.fontWeight.bold,
+    marginTop: 3,
   },
   statLabel: {
-    fontSize: typography.fontSize.tiny,
-    color: '#333333',
+    fontSize: 10,
+    color: '#334155',
     fontWeight: typography.fontWeight.bold,
   },
   statValue: {

@@ -19,6 +19,7 @@ import {
   TouchableOpacity,
 } from 'react-native';
 import { colors, typography, layout, spacing } from '../theme';
+import { appConfig } from '../config/appConfig';
 import { branchService } from '../services/branchService';
 import { demoDataService } from '../services/demoDataService';
 import { useSession } from '../context/SessionContext';
@@ -30,7 +31,7 @@ import { LoadingView, EmptyView } from '../components/StateViews';
 import { Ionicons } from '@expo/vector-icons';
 
 export default function BranchSelectionScreen({ navigation }) {
-  const { activeBranch, selectBranch, logout } = useSession();
+  const { currentUser, activeBranch, selectBranch, logout } = useSession();
   const [branches, setBranches] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
@@ -39,8 +40,20 @@ export default function BranchSelectionScreen({ navigation }) {
   const loadBranches = async () => {
     try {
       setLoading(true);
-      const data = await branchService.getBranches();
-      setBranches(data);
+      if (appConfig.USE_LIVE_MOBILE_API && currentUser?.branches) {
+        setBranches(
+          currentUser.branches.map((b, idx) => ({
+            id: String(b.branchId ?? b.id ?? idx),
+            branchId: b.branchId ?? b.id,
+            name: b.name || b.branchName,
+            branchName: b.branchName || b.name,
+            code: b.branchId ? `ID: ${b.branchId}` : undefined,
+          }))
+        );
+      } else {
+        const data = await branchService.getBranches();
+        setBranches(data);
+      }
     } catch (err) {
       Alert.alert('Error', 'Failed to load branches.');
     } finally {
@@ -50,7 +63,7 @@ export default function BranchSelectionScreen({ navigation }) {
 
   useEffect(() => {
     loadBranches();
-  }, []);
+  }, [currentUser]);
 
   const filteredBranches = branches.filter(b => {
     if (!searchQuery.trim()) return true;
@@ -60,7 +73,11 @@ export default function BranchSelectionScreen({ navigation }) {
 
   const handleSelectBranch = (branch) => {
     selectBranch(branch);
-    navigation.navigate('SupervisorSelection');
+    if (appConfig.USE_LIVE_MOBILE_API) {
+      navigation.replace('DailyTransaction');
+    } else {
+      navigation.navigate('SupervisorSelection');
+    }
   };
 
   const handleResetData = () => {

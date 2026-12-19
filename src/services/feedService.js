@@ -9,6 +9,43 @@ import { storageService } from './storageService.js';
 import { createDemoFeedLedger } from '../data/mockFeedLedger.js';
 
 export const feedService = {
+  async getLiveFarmTotalFeeds({ farmId, farmerId, farmBatch, transactionDate }) {
+    const cacheKey = `feeds_${farmId}_${farmBatch}`;
+    try {
+      const { apiClient } = await import('./apiClient.js');
+      const payload = {
+        farmId: Number(farmId),
+        farmerId: Number(farmerId),
+        farmBatch: Number(farmBatch),
+        transactionDate,
+      };
+      let response;
+      try {
+        response = await apiClient.post(apiConfig.ENDPOINTS.FEED_TOTALS, payload);
+      } catch (err) {
+        if (err?.response?.status === 405) {
+          response = await apiClient.get(apiConfig.ENDPOINTS.FEED_TOTALS, { params: payload });
+        } else {
+          throw err;
+        }
+      }
+      const data = response?.data;
+      const items = Array.isArray(data?.items) ? data.items : (Array.isArray(data) ? data : []);
+      await storageService.setCacheEntry(appConfig.storageKeys.OFFLINE_CACHE, cacheKey, items);
+      return {
+        items,
+        transactionNextDate: data?.transactionNextDate || transactionDate,
+        fromCache: false,
+      };
+    } catch (err) {
+      const cached = await storageService.getCacheEntry(appConfig.storageKeys.OFFLINE_CACHE, cacheKey);
+      if (Array.isArray(cached)) {
+        return { items: cached, transactionNextDate: transactionDate, fromCache: true };
+      }
+      return { items: [], transactionNextDate: transactionDate, fromCache: false, error: err?.message || 'Offline' };
+    }
+  },
+
   async getFarmTotalFeeds({ farmId, farmerId, farmBatch, transactionDate }) {
     if (appConfig.DATA_MODE === 'api') {
       const { apiClient } = await import('./apiClient.js');

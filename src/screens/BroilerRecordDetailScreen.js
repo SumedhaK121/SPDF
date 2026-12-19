@@ -24,11 +24,16 @@ import ReadOnlyField from '../components/ReadOnlyField';
 import { LoadingView } from '../components/StateViews';
 
 export default function BroilerRecordDetailScreen({ route, navigation }) {
-  const { recordId, farmId, batchNumber } = route.params || {};
-  const [record, setRecord] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const { recordId, farmId, batchNumber, record: passedRecord } = route.params || {};
+  const [record, setRecord] = useState(passedRecord || null);
+  const [loading, setLoading] = useState(!passedRecord);
 
   useEffect(() => {
+    if (passedRecord) {
+      setRecord(passedRecord);
+      setLoading(false);
+      return;
+    }
     async function loadRecordDetail() {
       try {
         setLoading(true);
@@ -51,7 +56,7 @@ export default function BroilerRecordDetailScreen({ route, navigation }) {
     }
 
     loadRecordDetail();
-  }, [recordId, farmId, batchNumber, navigation]);
+  }, [recordId, farmId, batchNumber, passedRecord, navigation]);
 
   if (loading || !record) {
     return (

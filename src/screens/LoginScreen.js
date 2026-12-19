@@ -28,29 +28,40 @@ import { authService } from '../services/authService';
 import AppButton from '../components/AppButton';
 
 export default function LoginScreen({ navigation }) {
-  const { login } = useSession();
-  const [username, setUsername] = useState('demo');
-  const [password, setPassword] = useState('Demo@123');
+  const { login, selectBranch } = useSession();
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
 
   const handleLogin = async () => {
     setErrorMessage('');
-    if (!username.trim()) {
-      setErrorMessage('Please enter Username or Employee ID.');
-      return;
-    }
-    if (!password.trim()) {
-      setErrorMessage('Please enter Password.');
+    if (!username.trim() || !password.trim()) {
+      setErrorMessage('Please enter both Username / Emp ID and Password.');
       return;
     }
 
     try {
       setLoading(true);
-      const user = await authService.login(username, password);
+      const user = appConfig.USE_LIVE_MOBILE_API
+        ? await authService.loginLive(username, password)
+        : await authService.login(username, password);
       login(user);
-      navigation.replace('BranchSelection');
+      const sup = {
+        id: user.id,
+        userId: user.userId,
+        supId: user.supId,
+        employeeId: user.employeeId,
+        name: user.name || user.displayName,
+      };
+      const userBranches = Array.isArray(user.branches) ? user.branches : [];
+      if (appConfig.USE_LIVE_MOBILE_API && userBranches.length === 1) {
+        selectBranch(userBranches[0], sup);
+        navigation.replace('DailyTransaction');
+      } else {
+        navigation.replace('BranchSelection');
+      }
     } catch (err) {
       setErrorMessage(err.message || 'Login failed. Please check credentials.');
     } finally {
@@ -85,24 +96,16 @@ export default function LoginScreen({ navigation }) {
             </View>
 
             <View style={styles.panelBody}>
-              {/* Notice Banner */}
-              <View style={styles.demoNoticeBox}>
-                <Ionicons name="information-circle-outline" size={18} color="#005580" style={{ marginRight: 6 }} />
-                <Text style={styles.demoNoticeText}>
-                  {appConfig.demoAuth.notice}
-                </Text>
-              </View>
-
               {/* Username Input */}
               <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>Username / Employee ID *</Text>
+                <Text style={styles.inputLabel}>Username / Emp ID *</Text>
                 <View style={styles.inputWrapper}>
                   <Ionicons name="person-outline" size={18} color={colors.textSecondary} style={styles.fieldIcon} />
                   <TextInput
                     style={styles.textInput}
                     value={username}
                     onChangeText={setUsername}
-                    placeholder="e.g. demo or E1870"
+                    placeholder="Enter Username / Emp ID"
                     placeholderTextColor="#888888"
                     autoCapitalize="none"
                     autoCorrect={false}
@@ -119,7 +122,7 @@ export default function LoginScreen({ navigation }) {
                     style={styles.textInput}
                     value={password}
                     onChangeText={setPassword}
-                    placeholder="Enter password"
+                    placeholder="Enter Password"
                     placeholderTextColor="#888888"
                     secureTextEntry={!showPassword}
                     autoCapitalize="none"

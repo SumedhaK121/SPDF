@@ -27,6 +27,7 @@ export default function MortalitySection({
   rows = [],
   enteredTotal = 0,
   mode = formConfig.MORTALITY_TOTAL_MODE,
+  reasonsList = null,
   onAddRow,
   onRemoveRow,
   onChangeRow,
@@ -37,7 +38,9 @@ export default function MortalitySection({
   const [activePickerRowIndex, setActivePickerRowIndex] = useState(null);
 
   const summary = calculateMortalitySummary(rows, enteredTotal, mode);
-  const availableReasons = formConfig.mortalityReasons;
+  const normalizedReasons = Array.isArray(reasonsList) && reasonsList.length > 0
+    ? reasonsList.map(r => (typeof r === 'string' ? { id: null, reason: r } : r))
+    : formConfig.mortalityReasons.map(r => ({ id: null, reason: r }));
   const usedReasons = getUsedReasons(rows, activePickerRowIndex);
 
   const handleOpenPicker = (rowIndex) => {
@@ -45,9 +48,9 @@ export default function MortalitySection({
     setPickerModalVisible(true);
   };
 
-  const handleSelectReason = (reason) => {
+  const handleSelectReason = (reasonObj) => {
     if (activePickerRowIndex !== null) {
-      onChangeRow(activePickerRowIndex, 'reason', reason);
+      onChangeRow(activePickerRowIndex, 'reason', reasonObj.reason, reasonObj.id ?? null);
     }
     setPickerModalVisible(false);
     setActivePickerRowIndex(null);
@@ -219,10 +222,10 @@ export default function MortalitySection({
             </View>
 
             <FlatList
-              data={availableReasons}
-              keyExtractor={item => item}
+              data={normalizedReasons}
+              keyExtractor={(item, idx) => `${item.id ?? item.reason}_${idx}`}
               renderItem={({ item }) => {
-                const isAlreadyUsed = usedReasons.includes(item);
+                const isAlreadyUsed = usedReasons.includes(item.reason);
                 return (
                   <TouchableOpacity
                     disabled={isAlreadyUsed}
@@ -238,7 +241,7 @@ export default function MortalitySection({
                         isAlreadyUsed && styles.reasonOptionTextDisabled,
                       ]}
                     >
-                      {item} {isAlreadyUsed ? '(already used)' : ''}
+                      {item.reason} {isAlreadyUsed ? '(already used)' : ''}
                     </Text>
                     {isAlreadyUsed && (
                       <Ionicons name="lock-closed" size={14} color="#999999" />

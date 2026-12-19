@@ -23,6 +23,7 @@ export const apiConfig = {
     BATCHES: '/batches',
     FEED_LEDGER: '/feed/ledger',
     TRANSACTIONS: '/daily-transactions',
+    SAVE_DAILY_ENTRY: '/Dailytransaction/SaveDailyEntry',
     BROILER_RECORDS: '/Dailytransaction/BroilerRecords',
   },
 };

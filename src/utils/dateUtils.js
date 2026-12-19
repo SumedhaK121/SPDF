@@ -100,3 +100,53 @@ export function compareDates(a, b) {
   if (a > b) return 1;
   return 0;
 }
+
+/**
+ * Normalizes API dates (YYYY-MM-DD, YYYY-MM-DDTHH:mm:ss, or DD/MM/YYYY) into YYYY-MM-DD.
+ */
+export function normalizeToIsoDateKey(rawDate) {
+  if (!rawDate) return '';
+  const str = String(rawDate).trim().split('T')[0];
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+  const dmyMatch = str.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if (dmyMatch) return `${dmyMatch[3]}-${dmyMatch[2]}-${dmyMatch[1]}`;
+  return '';
+}
+
+/**
+ * Returns day difference: today - transactionDate (positive = missed past days, negative = future).
+ */
+export function getTransactionDateDiffFromToday(dateKey) {
+  const normalized = normalizeToIsoDateKey(dateKey);
+  if (!normalized) return null;
+  const todayKey = getTodayDateString();
+  const tMatch = todayKey.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const dMatch = normalized.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!tMatch || !dMatch) return null;
+  const todayUtc = Date.UTC(Number(tMatch[1]), Number(tMatch[2]) - 1, Number(tMatch[3]));
+  const txUtc = Date.UTC(Number(dMatch[1]), Number(dMatch[2]) - 1, Number(dMatch[3]));
+  return Math.round((todayUtc - txUtc) / 86400000);
+}
+
+/**
+ * Matches senior datevalidation(): diff > 4 || diff < 0 is invalid.
+ */
+export function isInvalidTransactionDate(dateKey) {
+  const diff = getTransactionDateDiffFromToday(dateKey);
+  return diff !== null && (diff > 4 || diff < 0);
+}
+
+/**
+ * Calculates flock age from HeaderDetails.placeDate (DD/MM/YYYY) and transaction date (YYYY-MM-DD).
+ */
+export function computeFlockAgeFromPlaceDate(placeDate, txDate, fallbackAge = 1) {
+  if (!placeDate) return fallbackAge;
+  const pMatch = String(placeDate).trim().match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+  const txKey = normalizeToIsoDateKey(txDate || getTodayDateString());
+  const tMatch = txKey.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!pMatch || !tMatch) return fallbackAge;
+  const placeUtc = Date.UTC(Number(pMatch[3]), Number(pMatch[2]) - 1, Number(pMatch[1]));
+  const txUtc = Date.UTC(Number(tMatch[1]), Number(tMatch[2]) - 1, Number(tMatch[3]));
+  const diffDays = Math.round((txUtc - placeUtc) / 86400000) + 1;
+  return diffDays > 0 ? diffDays : fallbackAge;
+}

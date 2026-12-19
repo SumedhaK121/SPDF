@@ -19,15 +19,21 @@ import { LoadingView } from '../components/StateViews';
 const Stack = createNativeStackNavigator();
 
 export default function AppNavigator() {
-  const { currentUser, isInitializing } = useSession();
+  const { currentUser, activeBranch, isInitializing } = useSession();
 
   if (isInitializing) {
     return <LoadingView message="Initializing SPBF Portal..." />;
   }
 
+  const initialRoute = !currentUser
+    ? 'Login'
+    : activeBranch
+    ? 'DailyTransaction'
+    : 'BranchSelection';
+
   return (
     <Stack.Navigator
-      initialRouteName={currentUser ? 'BranchSelection' : 'Login'}
+      initialRouteName={initialRoute}
       screenOptions={{
         headerShown: false, // We use custom styled AppBar matching the SPBF website
         animation: 'slide_from_right',

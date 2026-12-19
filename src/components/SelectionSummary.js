@@ -8,68 +8,60 @@
 
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
-import { colors, typography, layout, spacing } from '../theme';
+import { colors, typography, spacing } from '../theme';
 import { Ionicons } from '@expo/vector-icons';
 import { useSession } from '../context/SessionContext';
-import { useNavigation } from '@react-navigation/native';
 
-export default function SelectionSummary({ style, compact = false }) {
-  const { activeBranch, activeSupervisor, activeFarm, activeBatch } = useSession();
-  const navigation = useNavigation();
+export default function SelectionSummary({ style }) {
+  const {
+    activeBranch,
+    activeSupervisor,
+    activeFarm,
+    pendingSyncCount,
+    lastPendingAt,
+    isSyncing,
+    syncNow,
+  } = useSession();
 
   if (!activeBranch) return null;
 
   return (
     <View style={[styles.container, style]}>
       <View style={styles.breadcrumbRow}>
-        {/* Branch */}
-        <TouchableOpacity
-          activeOpacity={0.7}
-          onPress={() => navigation.navigate('BranchSelection')}
-          style={styles.crumbButton}
-        >
-          <Text style={styles.crumbText} numberOfLines={1}>
-            {activeBranch.name}
-          </Text>
-        </TouchableOpacity>
+        {/* Read-only Branch label — switching requires Logout & re-login */}
+        <Text style={styles.crumbStatic} numberOfLines={1}>
+          Branch: {activeBranch.name}
+        </Text>
 
         <Ionicons name="chevron-forward" size={12} color={colors.textSecondary} style={styles.separator} />
 
-        {/* Supervisor */}
-        <TouchableOpacity
-          activeOpacity={0.7}
-          onPress={() => navigation.navigate('SupervisorSelection')}
-          style={styles.crumbButton}
-          disabled={!activeSupervisor}
-        >
-          <Text
-            style={[styles.crumbText, !activeSupervisor && styles.crumbTextMuted]}
-            numberOfLines={1}
-          >
-            {activeSupervisor ? activeSupervisor.name.split(' ')[0] : 'Supervisor'}
-          </Text>
-        </TouchableOpacity>
+        <Text style={styles.crumbStatic} numberOfLines={1}>
+          Supervisor: {activeSupervisor ? activeSupervisor.name : 'Supervisor'}
+        </Text>
 
-        {activeFarm ? (
-          <>
-            <Ionicons name="chevron-forward" size={12} color={colors.textSecondary} style={styles.separator} />
-            <View style={styles.crumbActive}>
-              <Text style={styles.crumbTextActive} numberOfLines={1}>
-                {activeFarm.farmerName || activeFarm.farmName}
-              </Text>
-            </View>
-          </>
-        ) : null}
+        <Ionicons name="chevron-forward" size={12} color={colors.textSecondary} style={styles.separator} />
 
-        {activeBatch ? (
-          <>
-            <Ionicons name="chevron-forward" size={12} color={colors.textSecondary} style={styles.separator} />
-            <View style={styles.batchTag}>
-              <Text style={styles.batchText}>{activeBatch.batchNumber}</Text>
-            </View>
-          </>
-        ) : null}
+        <Text style={styles.crumbTextActive} numberOfLines={1}>
+          {activeFarm ? `Farmer: ${activeFarm.farmerName || activeFarm.farmName}` : 'Select Farmer'}
+        </Text>
       </View>
+
+      {pendingSyncCount > 0 ? (
+        <View style={styles.syncRow}>
+          <View style={styles.pendingPill}>
+            <Text style={styles.pendingText}>
+              {isSyncing
+                ? `Syncing ${pendingSyncCount}...`
+                : `Pending Sync: ${pendingSyncCount}${lastPendingAt ? ` • ${lastPendingAt}` : ''}`}
+            </Text>
+          </View>
+          {!isSyncing ? (
+            <TouchableOpacity activeOpacity={0.75} onPress={() => syncNow()} style={styles.syncNowBtn}>
+              <Text style={styles.syncNowText}>Sync Now</Text>
+            </TouchableOpacity>
+          ) : null}
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -87,43 +79,48 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     flexWrap: 'wrap',
   },
-  crumbButton: {
-    paddingVertical: 2,
-    paddingHorizontal: 4,
-    borderRadius: layout.borderRadius.xs,
-  },
-  crumbText: {
+  crumbStatic: {
     fontSize: typography.fontSize.tiny + 1,
     color: colors.link,
     fontWeight: typography.fontWeight.bold,
   },
-  crumbTextMuted: {
-    color: colors.textSecondary,
-    fontWeight: typography.fontWeight.regular,
-  },
   separator: {
-    marginHorizontal: 2,
-  },
-  crumbActive: {
-    paddingVertical: 2,
-    paddingHorizontal: 4,
-    maxWidth: 130,
+    marginHorizontal: 3,
   },
   crumbTextActive: {
     fontSize: typography.fontSize.tiny + 1,
     color: colors.sectionHeaderText,
     fontWeight: typography.fontWeight.bold,
+    maxWidth: 180,
   },
-  batchTag: {
-    backgroundColor: colors.sectionHeader,
-    paddingHorizontal: 4,
-    paddingVertical: 1,
-    borderRadius: 2,
-    marginLeft: 2,
+  syncRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 4,
+    gap: 6,
   },
-  batchText: {
+  pendingPill: {
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1,
+    borderColor: '#FCD34D',
+    borderRadius: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
+  pendingText: {
     fontSize: typography.fontSize.tiny,
+    color: '#78350F',
     fontWeight: typography.fontWeight.bold,
-    color: colors.sectionHeaderText,
+  },
+  syncNowBtn: {
+    backgroundColor: '#34AADC',
+    borderRadius: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
+  syncNowText: {
+    fontSize: typography.fontSize.tiny,
+    color: '#FFFFFF',
+    fontWeight: typography.fontWeight.bold,
   },
 });

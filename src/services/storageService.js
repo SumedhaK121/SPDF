@@ -70,6 +70,27 @@ export const storageService = {
     }
   },
 
+  async getCacheEntry(cacheStorageKey, subKey) {
+    const map = (await this.getItem(cacheStorageKey)) || {};
+    const entry = map && typeof map === 'object' ? map[subKey] : null;
+    return entry ? entry.value : null;
+  },
+
+  async setCacheEntry(cacheStorageKey, subKey, value) {
+    const map = (await this.getItem(cacheStorageKey)) || {};
+    const nextMap = map && typeof map === 'object' ? { ...map } : {};
+    nextMap[subKey] = { value, cachedAt: new Date().toISOString() };
+    return this.setItem(cacheStorageKey, nextMap);
+  },
+
+  async removeCacheEntry(cacheStorageKey, subKey) {
+    const map = (await this.getItem(cacheStorageKey)) || {};
+    if (!map || typeof map !== 'object') return true;
+    const nextMap = { ...map };
+    delete nextMap[subKey];
+    return this.setItem(cacheStorageKey, nextMap);
+  },
+
   /**
    * Helper to inspect in-memory store during unit tests
    */

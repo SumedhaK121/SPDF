@@ -962,7 +962,7 @@
     const HEADER_DETAILS_API_URL = `${API_BASE_URL}/Dailytransaction/HeaderDetails`;
     const FARM_TOTAL_FEEDS_API_URL = `${API_BASE_URL}/Dailytransaction/FarmTotalFeeds`;
     const BROILER_RECORDS_API_URL = `${API_BASE_URL}/Dailytransaction/BroilerRecords`;
-    const SAVE_TRANSACTION_API_URL = ''; // Configure Save POST API URL when provided by backend
+    const SAVE_TRANSACTION_API_URL = `${API_BASE_URL}/Dailytransaction/SaveDailyEntry`;
     const DEFAULT_MORTALITY_REASONS = [
       { id: null, reason: 'Attack' },
       { id: null, reason: 'Disease' },
@@ -1094,31 +1094,55 @@
       updateSyncStatusUI();
 
       let syncedCount = 0;
+      let lastError = '';
+      let lastHeaderId = null;
+      const syncedFarmIds = new Set();
       const remainingQueue = [];
 
       try {
         for (const item of state.pendingSyncQueue) {
           try {
-            const { response } = await fetchApiJson(SAVE_TRANSACTION_API_URL, {
+            const payloadToPost = item && item.apiPayload ? item.apiPayload : item;
+            const { response, data } = await fetchApiJson(SAVE_TRANSACTION_API_URL, {
               method: 'POST',
-              body: JSON.stringify(item)
+              body: JSON.stringify(payloadToPost)
             });
 
             if (response.ok) {
               syncedCount++;
+              const headerId = data && (data.headerId ?? data.HeaderId ?? null);
+              if (headerId !== null && headerId !== undefined) lastHeaderId = headerId;
               const rec = (state.savedRecords || []).find(r => r.id === item.id);
               if (rec) {
                 rec.syncStatus = 'SYNCED';
                 rec.syncedAt = new Date().toISOString();
+                if (headerId !== null && headerId !== undefined) rec.serverHeaderId = headerId;
+                if (data && (data.message || data.Message)) rec.serverMessage = data.message || data.Message;
+              }
+              if (item.farmId) {
+                syncedFarmIds.add(String(item.farmId));
+                if (state.offlineCache) {
+                  delete state.offlineCache[`header_${item.farmId}`];
+                  if (item.batchId) {
+                    delete state.offlineCache[`feeds_${item.farmId}_${item.batchId}`];
+                    delete state.offlineCache[`records_${item.farmId}_${item.batchId}`];
+                  }
+                }
               }
             } else {
+              const errMsg = (data && (data.message || data.Message || data.title))
+                || (typeof data === 'string' && data)
+                || `HTTP ${response.status}`;
+              lastError = errMsg;
               item.syncAttempts = (item.syncAttempts || 0) + 1;
-              item.lastSyncError = `HTTP ${response.status}`;
+              item.lastSyncError = errMsg;
               remainingQueue.push(item);
             }
           } catch (err) {
+            const errMsg = err.message || 'Network error';
+            lastError = errMsg;
             item.syncAttempts = (item.syncAttempts || 0) + 1;
-            item.lastSyncError = err.message || 'Network error';
+            item.lastSyncError = errMsg;
             remainingQueue.push(item);
           }
         }
@@ -1127,7 +1151,13 @@
         persistState();
 
         if (showFeedback && syncedCount > 0) {
-          alert(`✅ Synced ${syncedCount} offline entry(s) to server.`);
+          alert(`✅ Synced ${syncedCount} offline entry(s) to server.${lastHeaderId ? `\nHeader ID: ${lastHeaderId}` : ''}`);
+        } else if (showFeedback && remainingQueue.length > 0 && lastError) {
+          alert(`⚠️ Sync could not complete for ${remainingQueue.length} entry(s): ${lastError}`);
+        }
+
+        if (syncedCount > 0 && state.farmer && syncedFarmIds.has(String(state.farmer.id)) && navigator.onLine !== false) {
+          loadFarmHeaderAndFeeds(state.farmer.id, state.farmDetailsRequestToken);
         }
       } finally {
         state.isSyncing = false;
@@ -1137,7 +1167,7 @@
         }
       }
 
-      return { synced: syncedCount, remaining: remainingQueue.length };
+      return { synced: syncedCount, remaining: remainingQueue.length, headerId: lastHeaderId, lastError };
     }
 
     function resetHierarchyDropdowns() {
@@ -2184,7 +2214,7 @@
         mortBreakdown.push({ reasonId, reason, qty });
       });
 
-      const abwNum = parseInt(abw, 10);
+      const abwNum = parseFloat(abw) || 0;
       const today = getFormattedTodayDate();
 
       // Retrieve existing user-saved records or cached API records for accurate running age & totals
@@ -2208,9 +2238,137 @@
       const now = new Date();
       const savedAt = now.toISOString();
       const savedAtDisplay = now.toLocaleString();
+      const pad2 = n => String(n).padStart(2, '0');
+      const curTimeStr = `${pad2(now.getHours())}:${pad2(now.getMinutes())}:${pad2(now.getSeconds())}.${String(now.getMilliseconds()).padStart(3, '0')}0000`;
 
       const txDateKey = getEffectiveTransactionDateKey() || today.key;
       const txDateDisplay = txDateKey ? formatApiDateForDisplay(txDateKey) : (today.displayShort || today.displayMedium);
+
+      const hdr = state.headerDetails || {};
+      const resolvedSupId = Number(state.supervisor?.supId ?? hdr.supervisorId ?? 0);
+      const resolvedUserId = Number(state.supervisor?.userId ?? 62);
+      const resolvedFarmerId = Number(hdr.farmerId ?? state.farmer.farmerId ?? 0);
+      const resolvedFarmId = Number(hdr.tblFarmId ?? state.farmer.id ?? 0);
+      const resolvedBatchId = Number(hdr.batchId ?? state.farmer.batchId ?? 0);
+      const resolvedBranchId = Number(state.branchId ?? 0);
+      const chicksSupplyId = Number(hdr.chicksSupplyId ?? 0);
+      const totFeedSupply = Number(hdr.totFeedSupply ?? hdr.totalFeedSupply ?? 0);
+      const totFeedIn = Number(hdr.totFeedIn ?? 0);
+      const totFeedOut = Number(hdr.totFeedOut ?? 0);
+      const totFeedBalance = hdr.totFeedBal !== undefined && hdr.totFeedBal !== null
+        ? Math.max(0, Number((Number(hdr.totFeedBal) - totalFeedToday).toFixed(3)))
+        : Number(totalFeedBalBags.toFixed(3));
+      const totWtKg = (abwNum / 1000) * newChicks;
+      const dailyFcr = totWtKg > 0 ? Number(((totalFeedToday * 50) / totWtKg).toFixed(2)) : 0;
+
+      const apiFeedLines = (state.currentFeedItems || [])
+        .map((item, idx) => {
+          const consumedVal = parseFloat(document.getElementById(`feedInput_item_${idx}`)?.value || '0') || 0;
+          const feederVal = parseFloat(document.getElementById(`feederInput_item_${idx}`)?.value || '0') || 0;
+          return { item, consumedVal, feederVal };
+        })
+        .filter(({ consumedVal, feederVal }) => consumedVal > 0 || feederVal > 0)
+        .map(({ item, consumedVal, feederVal }) => ({
+          dailytransaction_header_id: 0,
+          transction_date: txDateKey,
+          farmer_id: resolvedFarmerId,
+          fram_id: resolvedFarmId,
+          farmer_batch_id: resolvedBatchId,
+          feed_batch_id: 0,
+          dispatch_line_id: 0,
+          item_id: Number(item.fd_line_item_id ?? item.item_id ?? 0),
+          item_uom: 0,
+          feed_consumption: consumedVal,
+          feeder_feed_qty: feederVal,
+          tot_supply: Number(item.feedSupply ?? 0),
+          feed_in: Number(item.receivedQty ?? 0),
+          feed_out: Number(item.transferQty ?? 0),
+          feed_balance: Math.max(0, Number((Number(item.feedBalance ?? 0) - consumedVal).toFixed(3))),
+          tot_consumption: Number(item.totalConsumption ?? 0) + consumedVal,
+          rate_per_kg: 0,
+          rate_per_bag: 0,
+          atrr_1: 0,
+          atrr_2: 0,
+          atrr_3: 0,
+          atrr_4: 0,
+          atrr_5: 0,
+          atrr_6: 0,
+          atrr_7: 0,
+          atrr_8: 0,
+          atrr_9: 0,
+          atrr_10: 0,
+          branch_id: resolvedBranchId,
+          module_id: 4138,
+          created_by: resolvedUserId,
+          updated_by: resolvedUserId,
+          created_date: savedAt,
+          updated_date: savedAt,
+          attr1: 0,
+          fin_year: now.getFullYear(),
+          month: now.getMonth() + 1,
+          cur_time: curTimeStr
+        }));
+
+      const apiMortalityLines = mortBreakdown
+        .filter(m => m.qty > 0 && m.reasonId)
+        .map(m => ({
+          dailytransaction_header_id: 0,
+          transaction_date: txDateKey,
+          farmer_id: resolvedFarmerId,
+          fram_id: resolvedFarmId,
+          farmer_batch_id: resolvedBatchId,
+          item_id: 0,
+          mort_reason_id: Number(m.reasonId),
+          mort_qty: Number(m.qty),
+          culls: culls,
+          created_by: resolvedUserId,
+          updated_by: resolvedUserId,
+          created_date: savedAt,
+          updated_date: savedAt,
+          fin_year: now.getFullYear(),
+          month: now.getMonth() + 1,
+          cur_time: curTimeStr
+        }));
+
+      const saveApiPayload = {
+        header: {
+          supervisor_id: resolvedSupId,
+          transction_date: txDateKey,
+          farmer_id: resolvedFarmerId,
+          farm_id: resolvedFarmId,
+          farmer_batch_id: resolvedBatchId,
+          chicks_supply_id: chicksSupplyId,
+          mortality: mort,
+          culls_chicks: culls,
+          bird_balance: newChicks,
+          avg_weight: abwNum,
+          daily_fcr: dailyFcr,
+          tot_feed_Supply: totFeedSupply,
+          tot_feed_in: totFeedIn,
+          tot_feed_out: totFeedOut,
+          tot_feed_balance: totFeedBalance,
+          tot_feed_cons: totalFeedToday,
+          tot_mort: newCumMort,
+          cancle_farmId: 0,
+          cancle_farmerBatchId: 0,
+          cancle_farmerId: 0,
+          cancle_transId: 0,
+          mb_flock: 0,
+          branch_id: resolvedBranchId,
+          module_id: 4138,
+          created_by: resolvedUserId,
+          updated_by: resolvedUserId,
+          location: '',
+          created_date: savedAt,
+          updated_date: savedAt,
+          attr1: 0,
+          fin_year: 8,
+          month: now.getMonth() + 1,
+          cur_time: curTimeStr
+        },
+        feedLines: apiFeedLines,
+        mortalityLines: apiMortalityLines
+      };
 
       const newRecord = {
         id: 'REC-' + Date.now(),
@@ -2219,9 +2377,9 @@
         branch: state.branch,
         branchId: state.branchId ?? null,
         supervisor: state.supervisor.name,
-        supId: state.supervisor?.supId ?? state.supervisor?.userId ?? null,
-        batchId: state.farmer.batchId ?? state.headerDetails?.batchId ?? null,
-        headerFarmerId: state.farmer.farmerId ?? state.headerDetails?.farmerId ?? null,
+        supId: resolvedSupId || null,
+        batchId: resolvedBatchId || null,
+        headerFarmerId: resolvedFarmerId || null,
         date: txDateDisplay,
         dateKey: txDateKey,
         age: nextAge,
@@ -2230,11 +2388,12 @@
         mort: mort,
         cumMort: newCumMort,
         chicks: newChicks,
+        birdBal: `${newChicks.toLocaleString()} birds`,
         feedToday: totalFeedToday,
         feederToday: feedsBreakdown.reduce((sum, f) => sum + (f.feederFeed || 0), 0),
         feedReceived: 0,
-        feedIn: 0,
-        feedOut: 0,
+        feedIn: totFeedIn,
+        feedOut: totFeedOut,
         feedBal: `${totalFeedBalBags.toLocaleString()} bags`,
         feeds: feedsBreakdown,
         mortReasons: mortBreakdown,
@@ -2247,23 +2406,19 @@
 
       const syncPayload = {
         id: newRecord.id,
-        farmId: Number(state.farmer.id),
-        farmerId: newRecord.headerFarmerId !== null ? Number(newRecord.headerFarmerId) : null,
-        farmBatch: newRecord.batchId !== null ? Number(newRecord.batchId) : null,
-        branchId: newRecord.branchId !== null ? Number(newRecord.branchId) : null,
-        supId: newRecord.supId !== null ? Number(newRecord.supId) : null,
+        farmId: resolvedFarmId,
+        farmerId: resolvedFarmerId || null,
+        batchId: resolvedBatchId || null,
+        branchId: resolvedBranchId || null,
+        supId: resolvedSupId || null,
         farmerName: newRecord.farmerName,
         branch: newRecord.branch,
-        transactionDate: newRecord.dateKey,
-        abw: abwNum,
-        culls,
-        mort,
-        feeds: feedsBreakdown,
-        mortReasons: mortBreakdown,
+        transactionDate: txDateKey,
         savedAt,
         savedAtDisplay,
         syncStatus: 'PENDING',
-        syncAttempts: 0
+        syncAttempts: 0,
+        apiPayload: saveApiPayload
       };
 
       // Save to state & persist to localStorage (survives page refresh & offline periods)
@@ -2278,9 +2433,9 @@
         if (SAVE_TRANSACTION_API_URL) {
           const syncRes = await syncPendingTransactions(false);
           if (syncRes.synced > 0 && syncRes.remaining === 0) {
-            syncNote = `Saved and synced to server at ${savedAtDisplay}.`;
+            syncNote = `Saved and synced to server at ${savedAtDisplay}.${syncRes.headerId ? `\nHeader ID: ${syncRes.headerId}` : ''}`;
           } else {
-            syncNote = `Saved locally at ${savedAtDisplay} and queued for retry.`;
+            syncNote = `Saved locally at ${savedAtDisplay} and queued for retry.${syncRes.lastError ? `\n(${syncRes.lastError})` : ''}`;
           }
         } else {
           syncNote = `Saved locally at ${savedAtDisplay}.\nQueued for server sync once Save API is connected.`;

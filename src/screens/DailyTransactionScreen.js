@@ -1,12 +1,13 @@
 /**
  * DailyTransactionScreen
- * Core screen of the application matching SPBF / PoultryFlo web application:
- * - Farm selection mandatory first step (rest of form hidden until farm chosen)
- * - Exact fields in website order: editable (cream) vs calculated (grey)
- * - Locked today transaction date (strictly read-only, no date picker)
- * - Feed Consumption section with cards, cyan border, and late-feed rule
- * - Daily Transaction Mortality section with multi-reason breakdown
- * - Fixed bottom bar: Broiler Record (green border) | Cancel Entry | Save
+ * Mobile implementation matching all live portal rules:
+ * - Farmer selection starts on "--select farmer--" (form hidden until supervisor picks a farmer)
+ * - No Switch Branch button (must Logout and re-login to change branch)
+ * - Transaction Date driven by HeaderDetails.transactionNextDate
+ * - Senior datevalidation(): diff > 4 || diff < 0 pops "Date Validation Alert!!!" and disables Save, while keeping Feed Cards visible
+ * - Zero-balance feeds locked; Feed Consumed <= Feed Balance validation disables Save
+ * - 3-column mobile Feed cards with Feed Balance highlighted in wide 2-col box & (bags) units
+ * - Offline AsyncStorage caching + SaveDailyEntry POST + automatic queue sync
  */
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
@@ -19,18 +20,23 @@ import {
   Alert,
   KeyboardAvoidingView,
   Platform,
+  TouchableOpacity,
+  Modal,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { colors, typography, layout, spacing } from '../theme';
 import { formConfig } from '../config/formConfig';
 import { useSession } from '../context/SessionContext';
 import { farmService } from '../services/farmService';
 import { feedService } from '../services/feedService';
 import { transactionService } from '../services/transactionService';
-import { getTodayDateString, formatWebsiteDate, isToday } from '../utils/dateUtils';
+import {
+  formatWebsiteDate,
+  normalizeToIsoDateKey,
+  isInvalidTransactionDate,
+} from '../utils/dateUtils';
 import { parseSafeNumber, formatNumber } from '../utils/numberUtils';
-import { calculateFeedFigures } from '../utils/feedCalculations';
 import { calculateMortalitySummary } from '../utils/mortalityCalculations';
-import { validateDailyTransaction } from '../utils/validation';
 
 import AppBar from '../components/AppBar';
 import SelectionSummary from '../components/SelectionSummary';
@@ -41,387 +47,435 @@ import FeedSection from '../components/FeedSection';
 import MortalitySection from '../components/MortalityReasonRow';
 import AppButton from '../components/AppButton';
 import { LoadingView } from '../components/StateViews';
-import { Ionicons } from '@expo/vector-icons';
 
 export default function DailyTransactionScreen({ navigation }) {
   const {
+    currentUser,
     activeBranch,
     activeSupervisor,
     activeFarm,
-    activeBatch,
     selectFarm,
+    updateActiveBatch,
+    refreshQueueStatus,
+    logout,
   } = useSession();
 
-  // Screen state
   const [loadingFarms, setLoadingFarms] = useState(true);
   const [farmsList, setFarmsList] = useState([]);
-  const [feedLedger, setFeedLedger] = useState([]);
-  const [pastTransactions, setPastTransactions] = useState([]);
+  const [farmsNotice, setFarmsNotice] = useState('');
+
+  const [loadingDetails, setLoadingDetails] = useState(false);
+  const [headerDetails, setHeaderDetails] = useState(null);
+  const [feedItems, setFeedItems] = useState([]);
+  const [feedEmptyMsg, setFeedEmptyMsg] = useState('');
+  const [offlineBannerMsg, setOfflineBannerMsg] = useState('');
+  const [mortalityReasons, setMortalityReasons] = useState([]);
+
   const [saving, setSaving] = useState(false);
-  const [formErrors, setFormErrors] = useState({});
-  const [isAlreadyEnteredToday, setIsAlreadyEnteredToday] = useState(false);
+  const [alreadySavedForDate, setAlreadySavedForDate] = useState(false);
 
-  // Form input fields
-  const [transactionDate, setTransactionDate] = useState(getTodayDateString());
+  // Date Validation Alert modal state
+  const [dateModalVisible, setDateModalVisible] = useState(false);
+  const [dateModalTitle, setDateModalTitle] = useState('Date Validation Alert!!!');
+  const [dateModalMessage, setDateModalMessage] = useState('Invalid Transaction\nDate!!!');
+
+  // Form inputs (all numeric inputs default empty string so light placeholder '0' shows cleanly)
   const [averageBodyWeight, setAverageBodyWeight] = useState('');
-  const [totalCulls, setTotalCulls] = useState('0');
-  const [enteredMortalityTotal, setEnteredMortalityTotal] = useState('');
-  const [mortalityRows, setMortalityRows] = useState([
-    { reason: '', quantity: '' },
-  ]);
-  const [feedInputs, setFeedInputs] = useState({
-    pre_starter: { consumed: '', feederFeed: '' },
-    starter: { consumed: '', feederFeed: '' },
-    finisher: { consumed: '', feederFeed: '' },
-  });
+  const [totalCulls, setTotalCulls] = useState('');
+  const [mortalityRows, setMortalityRows] = useState([{ reason: '', reasonId: null, quantity: '' }]);
+  const [feedInputs, setFeedInputs] = useState({});
+  const [formErrors, setFormErrors] = useState({});
 
-  // Yesterday metrics
-  const [yesterdayMetrics, setYesterdayMetrics] = useState({
-    yesterdayABW: '-',
-    yesterdayMortality: '-',
-  });
+  const resetFormInputs = useCallback(() => {
+    setAverageBodyWeight('');
+    setTotalCulls('');
+    setMortalityRows([{ reason: '', reasonId: null, quantity: '' }]);
+    setFeedInputs({});
+    setFormErrors({});
+  }, []);
 
-  // Track if user typed any values (for confirm-on-farm-switch)
-  const isDirty = useMemo(() => {
-    return (
-      Boolean(averageBodyWeight) ||
-      (totalCulls !== '0' && totalCulls !== '') ||
-      mortalityRows.some(r => r.reason || r.quantity) ||
-      Object.values(feedInputs).some(f => f.consumed || f.feederFeed)
-    );
-  }, [averageBodyWeight, totalCulls, mortalityRows, feedInputs]);
-
-  // Midnight checker: update date if device date crosses midnight
+  // Redirect to Login if session missing
   useEffect(() => {
-    const interval = setInterval(() => {
-      const currentToday = getTodayDateString();
-      if (transactionDate !== currentToday) {
-        setTransactionDate(currentToday);
-        Alert.alert(
-          'Date Refreshed',
-          `The date has advanced to ${currentToday}. Please review your inputs before saving.`
-        );
-      }
-    }, 30000); // Check every 30s
-    return () => clearInterval(interval);
-  }, [transactionDate]);
-
-  // Load farms assigned to the active supervisor
-  const loadSupervisorFarms = useCallback(async () => {
-    if (!activeSupervisor) {
-      navigation.replace('SupervisorSelection');
-      return;
+    if (!currentUser) {
+      navigation.replace('Login');
+    } else if (!activeBranch) {
+      navigation.replace('BranchSelection');
     }
-    try {
+  }, [currentUser, activeBranch, navigation]);
+
+  // Load farms + mortality reasons on branch/supervisor change
+  useEffect(() => {
+    let cancelled = false;
+    async function loadInitial() {
+      const supId = activeSupervisor?.supId ?? currentUser?.supId ?? currentUser?.userId;
+      const branchId = activeBranch?.branchId ?? activeBranch?.id;
+      if (!supId || branchId === null || branchId === undefined) {
+        setLoadingFarms(false);
+        return;
+      }
+
       setLoadingFarms(true);
-      const data = await farmService.getFarmsBySupervisor(activeSupervisor.id);
-      setFarmsList(data);
-    } catch (e) {
-      Alert.alert('Error', 'Failed to load supervisor farms.');
-    } finally {
+      setFarmsNotice('');
+
+      const [farmsRes, reasonsRes] = await Promise.all([
+        farmService.getLiveFarms(branchId, supId),
+        transactionService.getLiveMortalityReasons(),
+      ]);
+
+      if (cancelled) return;
+      setFarmsList(farmsRes.farms || []);
+      setMortalityReasons(reasonsRes || []);
+
+      if (farmsRes.fromCache) {
+        setFarmsNotice('Offline mode: loaded cached farms from local storage.');
+      } else if ((farmsRes.farms || []).length === 0) {
+        setFarmsNotice('No farms available right now.');
+      } else {
+        setFarmsNotice('Please select a Farmer Name above to open the daily transaction form.');
+      }
       setLoadingFarms(false);
     }
-  }, [activeSupervisor, navigation]);
 
+    loadInitial();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeBranch, activeSupervisor, currentUser]);
+
+  // Load HeaderDetails + FarmTotalFeeds for selected farm
+  const loadFarmDetailsAndFeeds = useCallback(
+    async (farm, showModalOnDateBlock = true) => {
+      if (!farm) {
+        setHeaderDetails(null);
+        setFeedItems([]);
+        setOfflineBannerMsg('');
+        setFeedEmptyMsg('');
+        setAlreadySavedForDate(false);
+        return;
+      }
+
+      setLoadingDetails(true);
+      setOfflineBannerMsg('');
+      setFeedEmptyMsg('');
+
+      const farmIdNum = farm.farmId ?? farm.id;
+      const headerRes = await farmService.getLiveHeaderDetails(farmIdNum);
+
+      if (!headerRes.header) {
+        setHeaderDetails(null);
+        setFeedItems([]);
+        updateActiveBatch(null);
+        setFeedEmptyMsg(
+          headerRes.noBatch
+            ? 'No active batch / header details available for this farm.'
+            : 'No active batch / farm details available.'
+        );
+        setLoadingDetails(false);
+        return;
+      }
+
+      const hdr = headerRes.header;
+      setHeaderDetails(hdr);
+      updateActiveBatch({
+        id: hdr.batchId,
+        batchNumber: hdr.batchId,
+        batchName: hdr.batchName || String(hdr.batchId || ''),
+        chicksHouse: hdr.chicksHouse,
+        placeDate: hdr.placeDate,
+      });
+
+      const txDateKey = normalizeToIsoDateKey(hdr.transactionNextDate);
+      const isBadDate = isInvalidTransactionDate(txDateKey);
+      const isDup = await transactionService.isLiveEntrySavedForFarmDate(farmIdNum, txDateKey);
+      setAlreadySavedForDate(isDup);
+
+      if (showModalOnDateBlock && isBadDate) {
+        setDateModalTitle('Date Validation Alert!!!');
+        setDateModalMessage('Invalid Transaction\nDate!!!');
+        setDateModalVisible(true);
+      } else if (showModalOnDateBlock && isDup) {
+        setDateModalTitle('Already Entered');
+        setDateModalMessage(
+          `Already entered for ${formatWebsiteDate(txDateKey)}.\nOnly one transaction per farmer per batch per day is allowed.`
+        );
+        setDateModalVisible(true);
+      }
+
+      // Always load FarmTotalFeeds so Feed Consumption cards stay visible even on invalid transaction dates
+      const feedRes = await feedService.getLiveFarmTotalFeeds({
+        farmId: farmIdNum,
+        farmerId: hdr.farmerId,
+        farmBatch: hdr.batchId,
+        transactionDate: txDateKey || String(hdr.transactionNextDate || '').split('T')[0],
+      });
+
+      setFeedItems(feedRes.items || []);
+      if ((feedRes.items || []).length === 0) {
+        setFeedEmptyMsg('No feed details available for this farm batch.');
+      }
+      if (headerRes.fromCache || feedRes.fromCache) {
+        setOfflineBannerMsg(
+          'Offline mode: showing last cached farm details. Entries saved now will sync when online.'
+        );
+      }
+      setLoadingDetails(false);
+    },
+    [updateActiveBatch]
+  );
+
+  // If farm is already restored on mount, load its header & feeds cleanly
   useEffect(() => {
-    loadSupervisorFarms();
-  }, [loadSupervisorFarms]);
-
-  // When active farm or batch changes, load history, feed ledger, and check duplicate
-  const loadFarmData = useCallback(async () => {
-    if (!activeFarm || !activeBatch) return;
-
-    try {
-      const ledger = await feedService.getFeedLedger(activeBatch);
-      setFeedLedger(ledger);
-
-      const txns = await transactionService.getTransactionsByBatch(
-        activeFarm.id,
-        activeBatch.batchNumber
-      );
-      setPastTransactions(txns);
-
-      // Check if entry already made today
-      const alreadyEntered = txns.some(t => t.date === transactionDate);
-      setIsAlreadyEnteredToday(alreadyEntered);
-
-      // Load yesterday's metrics
-      const yMetrics = await transactionService.getYesterdayMetrics(
-        activeFarm.id,
-        activeBatch.batchNumber,
-        transactionDate
-      );
-      setYesterdayMetrics(yMetrics);
-    } catch (e) {
-      console.warn('[DailyTransactionScreen] Error loading farm data:', e);
+    if (activeFarm) {
+      loadFarmDetailsAndFeeds(activeFarm, false);
     }
-  }, [activeFarm, activeBatch, transactionDate]);
+  }, []);
 
-  useEffect(() => {
-    loadFarmData();
-  }, [loadFarmData]);
-
-  // Handle farm selection from dropdown
   const handleSelectFarmOption = (farmOption) => {
-    if (activeFarm && activeFarm.id === farmOption.id) return;
-
-    if (isDirty) {
-      Alert.alert(
-        'Discard Changes?',
-        'You have unsaved entries for the current farm. Changing farm will reset your inputs. Continue?',
-        [
-          { text: 'Keep Editing', style: 'cancel' },
-          {
-            text: 'Change Farm',
-            style: 'destructive',
-            onPress: () => {
-              resetFormFields();
-              selectFarm(farmOption);
-            },
-          },
-        ]
-      );
-    } else {
-      resetFormFields();
-      selectFarm(farmOption);
-    }
+    if (activeFarm && String(activeFarm.id) === String(farmOption.id)) return;
+    resetFormInputs();
+    selectFarm(farmOption);
+    loadFarmDetailsAndFeeds(farmOption, true);
   };
 
-  const resetFormFields = () => {
-    setAverageBodyWeight('');
-    setTotalCulls('0');
-    setEnteredMortalityTotal('');
-    setMortalityRows([{ reason: '', quantity: '' }]);
-    setFeedInputs({
-      pre_starter: { consumed: '', feederFeed: '' },
-      starter: { consumed: '', feederFeed: '' },
-      finisher: { consumed: '', feederFeed: '' },
+  // Calculations
+  const mortSummary = useMemo(
+    () => calculateMortalitySummary(mortalityRows, '', 'derived'),
+    [mortalityRows]
+  );
+  const todayMortality = mortSummary.totalMortality;
+  const todayCullsNum = parseSafeNumber(totalCulls, 0);
+
+  const txDateKey = useMemo(
+    () => normalizeToIsoDateKey(headerDetails?.transactionNextDate),
+    [headerDetails]
+  );
+  const isInvalidDate = useMemo(() => isInvalidTransactionDate(txDateKey), [txDateKey]);
+
+  const feedCards = useMemo(() => {
+    return (feedItems || []).map((item, idx) => ({
+      feedTypeId: String(item.fd_line_item_id ?? item.item_id ?? idx),
+      feedName: item.item_name || `Feed ${idx + 1}`,
+      totalSupply: Number(item.feedSupply ?? 0).toLocaleString(),
+      feedIn: Number(item.receivedQty ?? 0).toLocaleString(),
+      feedOut: Number(item.transferQty ?? 0).toLocaleString(),
+      totalConsumed: Number(item.totalConsumption ?? 0).toLocaleString(),
+      baseBalance: Number(item.feedBalance ?? 0),
+      feedBalance: Number(item.feedBalance ?? 0),
+    }));
+  }, [feedItems]);
+
+  const feedValidation = useMemo(() => {
+    const errs = [];
+    feedCards.forEach(card => {
+      if (card.baseBalance <= 0) return;
+      const entry = feedInputs[card.feedTypeId] || {};
+      const val = parseFloat(entry.consumed || '0') || 0;
+      if (val < 0) {
+        errs.push(`${card.feedName}: Feed Consumed cannot be negative.`);
+      } else if (val > card.baseBalance) {
+        errs.push(
+          `Feed Consumed (${val}) cannot exceed Feed Balance (${card.baseBalance}) for ${card.feedName}.`
+        );
+      }
     });
-    setFormErrors({});
-  };
+    return { isValid: errs.length === 0, errors: errs };
+  }, [feedCards, feedInputs]);
 
-  // Mortality row actions
+  const totalFeedToday = useMemo(() => {
+    let sum = 0;
+    feedCards.forEach(card => {
+      if (card.baseBalance <= 0) return;
+      const val = parseFloat(feedInputs[card.feedTypeId]?.consumed || '0') || 0;
+      if (val > 0) sum += val;
+    });
+    return Number(sum.toFixed(3));
+  }, [feedCards, feedInputs]);
+
+  const liveBirdBalance = useMemo(() => {
+    if (!headerDetails) return '-';
+    const base = Number(headerDetails.birdBalance ?? 0);
+    return Math.max(0, base - todayMortality - todayCullsNum).toLocaleString();
+  }, [headerDetails, todayMortality, todayCullsNum]);
+
+  const liveFarmTotalMort = useMemo(() => {
+    if (!headerDetails) return '-';
+    return (Number(headerDetails.farmTotalMort ?? 0) + todayMortality).toLocaleString();
+  }, [headerDetails, todayMortality]);
+
+  const liveFarmTotalCulls = useMemo(() => {
+    if (!headerDetails) return '-';
+    return (Number(headerDetails.farmTotalCull ?? 0) + todayCullsNum).toLocaleString();
+  }, [headerDetails, todayCullsNum]);
+
+  const isSaveDisabled =
+    !activeFarm ||
+    !headerDetails ||
+    isInvalidDate ||
+    alreadySavedForDate ||
+    !feedValidation.isValid ||
+    saving;
+
   const handleAddMortalityRow = () => {
-    setMortalityRows(prev => [...prev, { reason: '', quantity: '' }]);
+    setMortalityRows(prev => [...prev, { reason: '', reasonId: null, quantity: '' }]);
   };
 
   const handleRemoveMortalityRow = (index) => {
     setMortalityRows(prev => prev.filter((_, idx) => idx !== index));
   };
 
-  const handleChangeMortalityRow = (index, field, value) => {
+  const handleChangeMortalityRow = (index, field, value, reasonIdValue = undefined) => {
     setMortalityRows(prev => {
       const updated = [...prev];
-      updated[index] = { ...updated[index], [field]: value };
+      const nextRow = { ...updated[index], [field]: value };
+      if (reasonIdValue !== undefined) {
+        nextRow.reasonId = reasonIdValue;
+      }
+      updated[index] = nextRow;
       return updated;
     });
   };
 
-  // Feed inputs handler
   const handleChangeFeedInput = (typeId, field, value) => {
     setFeedInputs(prev => ({
       ...prev,
-      [typeId]: {
-        ...(prev[typeId] || {}),
+      [String(typeId)]: {
+        ...(prev[String(typeId)] || {}),
         [field]: value,
       },
     }));
   };
 
-  // Calculated figures
-  const mortSummary = useMemo(() => {
-    return calculateMortalitySummary(
-      mortalityRows,
-      enteredMortalityTotal,
-      formConfig.MORTALITY_TOTAL_MODE
-    );
-  }, [mortalityRows, enteredMortalityTotal]);
-
-  const todayMortality = mortSummary.totalMortality;
-  const todayCullsNum = parseSafeNumber(totalCulls, 0);
-
-  // Cumulative mortality and culls from earlier saved entries
-  const cumulativePriorMortality = useMemo(() => {
-    return pastTransactions
-      .filter(tx => tx.date < transactionDate)
-      .reduce((acc, t) => acc + parseSafeNumber(t.todayTotalMortality, 0), 0);
-  }, [pastTransactions, transactionDate]);
-
-  const cumulativePriorCulls = useMemo(() => {
-    return pastTransactions
-      .filter(tx => tx.date < transactionDate)
-      .reduce((acc, t) => acc + parseSafeNumber(t.totalCulls, 0), 0);
-  }, [pastTransactions, transactionDate]);
-
-  const farmTotalMortality = cumulativePriorMortality + todayMortality;
-  const farmTotalCulls = cumulativePriorCulls + todayCullsNum;
-
-  // Batch constants
-  const noOfChicks = activeBatch ? parseSafeNumber(activeBatch.noOfChicks, 0) : 0;
-  const birdsSold = activeBatch ? parseSafeNumber(activeBatch.birdsSold, 0) : 0;
-  const medicineAmount = activeBatch ? parseSafeNumber(activeBatch.medicineAmount, 0) : 0;
-  const totalSaleWeight = activeBatch ? parseSafeNumber(activeBatch.saleWeight, 0) : 0;
-
-  // Bird Balance: chicks − birds sold − total mortality − total culls
-  const birdBalance = Math.max(0, noOfChicks - birdsSold - farmTotalMortality - farmTotalCulls);
-
-  // Feed calculations
-  const feedFigures = useMemo(() => {
-    return calculateFeedFigures(
-      feedLedger,
-      pastTransactions,
-      feedInputs,
-      transactionDate,
-      formConfig.feedTypes
-    );
-  }, [feedLedger, pastTransactions, feedInputs, transactionDate]);
-
-  // Cancel Entry button handler
-  const handleCancelEntry = () => {
-    if (!isDirty) {
-      Alert.alert('Notice', 'Form is already empty.');
-      return;
-    }
-    Alert.alert(
-      'Cancel Entry',
-      'Are you sure you want to discard your entered data and reset the form?',
-      [
-        { text: 'Keep Editing', style: 'cancel' },
-        {
-          text: 'Clear Form',
-          style: 'destructive',
-          onPress: resetFormFields,
+  const handleLogoutPress = () => {
+    Alert.alert('Logout', 'Are you sure you want to logout?', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Logout',
+        style: 'destructive',
+        onPress: async () => {
+          await logout();
+          navigation.replace('Login');
         },
-      ]
-    );
+      },
+    ]);
   };
 
-  // Save handler
   const handleSave = async () => {
-    if (!activeFarm || !activeBatch) {
-      Alert.alert('Error', 'Please select a farm first.');
+    if (!activeFarm || !headerDetails) {
+      Alert.alert('Select Farmer', 'Please select a Farmer Name first.');
+      return;
+    }
+    if (isInvalidDate) {
+      setDateModalTitle('Date Validation Alert!!!');
+      setDateModalMessage('Invalid Transaction\nDate!!!');
+      setDateModalVisible(true);
+      return;
+    }
+    if (alreadySavedForDate) {
+      Alert.alert(
+        'Already Entered',
+        `Already entered for ${formatWebsiteDate(txDateKey)}. Only one transaction per farmer per batch per day is allowed.`
+      );
       return;
     }
 
-    if (isAlreadyEnteredToday) {
-      Alert.alert('Blocked', formConfig.notes.alreadyEnteredNotice);
+    const abwNum = parseFloat(averageBodyWeight || '0');
+    if (!averageBodyWeight.trim() || isNaN(abwNum) || abwNum <= 0) {
+      setFormErrors({ averageBodyWeight: 'Average body Weight must be > 0.' });
+      Alert.alert('Validation Error', 'Average body Weight (ABW) is required and must be greater than 0.');
       return;
     }
 
-    // Build payload
-    const payload = {
-      branchId: activeBranch.id,
-      branchName: activeBranch.name,
-      supervisorId: activeSupervisor.id,
-      supervisorEmployeeId: activeSupervisor.employeeId,
-      supervisorName: activeSupervisor.name,
-      farmId: activeFarm.id,
-      farmName: activeFarm.farmName,
-      farmCode: activeFarm.farmCode,
-      farm: activeFarm,
-      batchNumber: activeBatch.batchNumber,
-      transactionDate: transactionDate,
-      averageBodyWeight: averageBodyWeight,
-      totalCulls: totalCulls,
-      enteredMortalityTotal: enteredMortalityTotal,
-      mortalityRows: mortalityRows,
-      feedInputs: feedInputs,
-      totalFeedConsumedToday: feedFigures.summary.totalFeedUsedToday,
-      totalFeederFeedToday: feedFigures.summary.totalFeederFeedToday,
-      totalFeedSupply: feedFigures.summary.totalFeedSupply,
-      totalFeedBalance: feedFigures.summary.totalFeedBalance,
-      feedReceived: feedFigures.summary.totalFeedIn,
-      feedIn: feedFigures.summary.totalFeedIn,
-      feedOut: feedFigures.summary.totalFeedOut,
-      birdBalance: birdBalance,
-      feedLines: feedFigures.feedCards.map(c => ({
-        feedTypeId: c.feedTypeId,
-        feedName: c.feedName,
-        totalSupply: c.totalSupply,
-        feedIn: c.feedIn,
-        feedOut: c.feedOut,
-        totalConsumed: c.totalConsumed,
-        feedBalance: c.feedBalance,
-        consumed: c.feedConsumedToday,
-        feederFeed: c.feederFeedToday,
-      })),
-    };
-
-    // Client-side validation before save
-    const validation = validateDailyTransaction(payload, {
-      activeSupervisor,
-      activeBranch,
-      activeBatch,
-      existingTransactions: pastTransactions,
+    // Require reason when any row has quantity > 0
+    const missingReason = mortalityRows.some(r => {
+      const qty = parseInt(r.quantity || '0', 10) || 0;
+      return qty > 0 && !r.reason;
     });
-
-    if (!validation.isValid) {
-      setFormErrors(validation.errors);
-      Alert.alert('Validation Error', validation.summaryErrors.join('\n'));
+    if (missingReason) {
+      Alert.alert(
+        'Mortality Reason Required',
+        'Please select a mortality reason for all rows where quantity is greater than 0 before saving.'
+      );
       return;
     }
 
+    if (!feedValidation.isValid) {
+      Alert.alert('Validation Error', feedValidation.errors[0]);
+      return;
+    }
+
+    setFormErrors({});
     try {
       setSaving(true);
-      await transactionService.saveDailyTransaction(payload, {
-        activeSupervisor,
-        activeBranch,
-        activeBatch,
-        existingTransactions: pastTransactions,
+      const res = await transactionService.saveOrQueueLiveEntry({
+        headerDetails,
+        farm: activeFarm,
+        supervisor: activeSupervisor,
+        branchId: activeBranch?.branchId ?? activeBranch?.id ?? 0,
+        branchName: activeBranch?.name || '',
+        txDateKey,
+        abw: abwNum,
+        culls: todayCullsNum,
+        mort: todayMortality,
+        feedItems,
+        feedInputs,
+        mortRows: mortalityRows,
       });
 
-      // Reload updated history for the farm
-      await loadFarmData();
-      setIsAlreadyEnteredToday(true);
+      setAlreadySavedForDate(true);
+      await refreshQueueStatus();
 
-      // Success prompt with 2 choices
-      Alert.alert(
-        'Saved Successfully',
-        `Daily transaction for ${activeFarm.farmName} on ${formatWebsiteDate(transactionDate)} has been recorded.`,
-        [
-          {
-            text: 'Add Another',
-            onPress: () => {
-              resetFormFields();
-            },
+      const statusMsg = res.synced
+        ? `Saved and synced to server at ${res.savedAtDisplay}.${res.headerId ? `\nHeader ID: ${res.headerId}` : ''}`
+        : `Saved locally at ${res.savedAtDisplay}.\nNo internet connection or server unreachable — queued offline for auto-sync.${res.lastError ? `\n(${res.lastError})` : ''}`;
+
+      Alert.alert('Saved Successfully', statusMsg, [
+        {
+          text: 'Stay',
+          style: 'cancel',
+          onPress: () => {
+            if (res.synced) {
+              loadFarmDetailsAndFeeds(activeFarm, false);
+            }
           },
-          {
-            text: 'View Broiler Record',
-            style: 'default',
-            onPress: () => {
-              navigation.navigate('BroilerRecords');
-            },
-          },
-        ]
-      );
+        },
+        {
+          text: 'View Broiler Record',
+          onPress: () => navigation.navigate('BroilerRecords'),
+        },
+      ]);
     } catch (err) {
-      Alert.alert('Save Failed', err.message || 'Unable to save transaction.');
+      Alert.alert('Save Error', err?.message || 'Unable to save daily transaction.');
     } finally {
       setSaving(false);
     }
   };
 
-  // Broiler Record navigation
-  const handleOpenBroilerRecord = () => {
-    if (!activeFarm) {
-      Alert.alert('Select Farm', 'Please select a farm first to view its Broiler Record.');
-      return;
-    }
-    navigation.navigate('BroilerRecords');
-  };
-
   if (loadingFarms) {
     return (
       <SafeAreaView style={styles.container}>
-        <AppBar title="Daily Transaction" showBack onBack={() => navigation.navigate('SupervisorSelection')} />
-        <LoadingView message="Loading supervisor farms..." />
+        <AppBar
+          title="Daily Transaction"
+          rightAction={
+            <TouchableOpacity onPress={handleLogoutPress} style={styles.logoutBtn}>
+              <Text style={styles.logoutText}>Logout</Text>
+            </TouchableOpacity>
+          }
+        />
+        <LoadingView message="Loading farms..." />
       </SafeAreaView>
     );
   }
 
   return (
     <SafeAreaView style={styles.container}>
-      <AppBar title="Daily Transaction" showBack onBack={() => navigation.navigate('SupervisorSelection')} />
+      <AppBar
+        title="Daily Transaction"
+        rightAction={
+          <TouchableOpacity onPress={handleLogoutPress} style={styles.logoutBtn}>
+            <Text style={styles.logoutText}>Logout</Text>
+          </TouchableOpacity>
+        }
+      />
       <SelectionSummary />
 
       <KeyboardAvoidingView
@@ -432,8 +486,8 @@ export default function DailyTransactionScreen({ navigation }) {
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
         >
-          {/* A. Farm Selection Dropdown (Mandatory First Step §7.A) */}
-          <View style={styles.farmSelectPanel}>
+          {/* A. Select Farmer Dropdown (Form stays hidden until supervisor chooses) */}
+          <View style={styles.panel}>
             <View style={styles.panelHeader}>
               <Text style={styles.panelHeaderText}>Select Farmer</Text>
             </View>
@@ -444,225 +498,257 @@ export default function DailyTransactionScreen({ navigation }) {
                 value={activeFarm}
                 options={farmsList}
                 onSelect={handleSelectFarmOption}
-                placeholder="--select--"
+                placeholder="--select farmer--"
                 labelExtractor={f => f.farmName || f.farmerName}
-                subLabelExtractor={f => `[${f.farmCode || f.id}]`}
-                error={formErrors.farmId}
+                subLabelExtractor={f => `ID: ${f.farmId || f.id}`}
               />
-              {!activeFarm && (
-                <View style={styles.farmHintBox}>
-                  <Ionicons name="information-circle-outline" size={18} color="#005580" style={{ marginRight: 6 }} />
-                  <Text style={styles.farmHintText}>
-                    {formConfig.notes.farmRequiredNotice}
-                  </Text>
+              {!activeFarm ? (
+                <View style={styles.neutralBanner}>
+                  <Text style={styles.neutralBannerText}>{farmsNotice}</Text>
                 </View>
-              )}
+              ) : null}
             </View>
           </View>
 
-          {/* Form appears ONLY AFTER farm is chosen (§3, §7.A) */}
-          {activeFarm && activeBatch && (
-            <>
-              {/* Already entered today banner (§6) */}
-              {isAlreadyEnteredToday && (
-                <View style={styles.alreadyEnteredBanner}>
-                  <Ionicons name="alert-circle" size={20} color="#B71C1C" style={{ marginRight: 8 }} />
-                  <Text style={styles.alreadyEnteredText}>
-                    {formConfig.notes.alreadyEnteredNotice}
-                  </Text>
-                </View>
-              )}
-
-              {/* B. Daily Transaction General Information Panel (§7.B) */}
-              <View style={styles.panel}>
-                <View style={styles.panelHeader}>
-                  <Text style={styles.panelHeaderText}>Daily Transaction</Text>
-                </View>
-
-                <View style={styles.panelBody}>
-                  {/* Supervisor Name (Read-only) */}
-                  <ReadOnlyField
-                    label="Supervisor Name"
-                    value={activeSupervisor?.name}
-                  />
-
-                  {/* Transaction Date (Read-only = Today §6) */}
-                  <ReadOnlyField
-                    label="Transaction Date"
-                    value={`${formatWebsiteDate(transactionDate)} (Today)`}
-                    highlight
-                  />
-
-                  {/* Average body Weight * (Editable, Required, Cream) */}
-                  <FormInput
-                    label="Average body Weight"
-                    required
-                    value={averageBodyWeight}
-                    onChangeText={setAverageBodyWeight}
-                    keyboardType="numeric"
-                    placeholder="e.g. 850"
-                    suffix="g"
-                    error={formErrors.averageBodyWeight}
-                  />
-
-                  {/* Total Culls (Editable, Default 0, Cream) */}
-                  <FormInput
-                    label="Total Culls"
-                    value={totalCulls}
-                    onChangeText={setTotalCulls}
-                    keyboardType="numeric"
-                    placeholder="0"
-                    suffix="birds"
-                    error={formErrors.totalCulls}
-                  />
-
-                  {/* Two-Column Grid for Metrics */}
-                  <View style={styles.twoColRow}>
-                    <View style={styles.col}>
-                      <FormInput
-                        label="Today Total Mortality"
-                        value={enteredMortalityTotal}
-                        onChangeText={setEnteredMortalityTotal}
-                        keyboardType="numeric"
-                        placeholder="0"
-                        suffix="birds"
-                        error={formErrors.mortality}
-                      />
-                    </View>
-                    <View style={styles.col}>
-                      <ReadOnlyField
-                        label="Farm Total Mortality"
-                        value={farmTotalMortality}
-                        suffix="birds"
-                      />
-                    </View>
-                  </View>
-
-                  <View style={styles.twoColRow}>
-                    <View style={styles.col}>
-                      <ReadOnlyField
-                        label="Farm Total Culls"
-                        value={farmTotalCulls}
-                        suffix="birds"
-                      />
-                    </View>
-                    <View style={styles.col}>
-                      <ReadOnlyField
-                        label="Farm Total Feed Consumed"
-                        value={feedFigures.summary.totalFeedConsumed}
-                        suffix="bags"
-                      />
-                    </View>
-                  </View>
-
-                  <View style={styles.twoColRow}>
-                    <View style={styles.col}>
-                      <ReadOnlyField
-                        label="Farm Total Feed Supply"
-                        value={feedFigures.summary.totalFeedSupply}
-                        suffix="bags"
-                      />
-                    </View>
-                    <View style={styles.col}>
-                      <ReadOnlyField
-                        label="No Of Chicks"
-                        value={formatNumber(noOfChicks)}
-                        suffix="birds"
-                      />
-                    </View>
-                  </View>
-
-                  <View style={styles.twoColRow}>
-                    <View style={styles.col}>
-                      <ReadOnlyField
-                        label="Bird Balance"
-                        value={formatNumber(birdBalance)}
-                        suffix="birds"
-                        highlight
-                      />
-                    </View>
-                    <View style={styles.col}>
-                      <ReadOnlyField
-                        label="Medicine Amount"
-                        value={`₹ ${formatNumber(medicineAmount)}`}
-                      />
-                    </View>
-                  </View>
-
-                  <View style={styles.twoColRow}>
-                    <View style={styles.col}>
-                      <ReadOnlyField
-                        label="Total Bird Sale / Sale Weight"
-                        value={`${birdsSold} / ${totalSaleWeight} kg`}
-                      />
-                    </View>
-                    <View style={styles.col}>
-                      <ReadOnlyField
-                        label="Yesterday ABW"
-                        value={yesterdayMetrics.yesterdayABW}
-                      />
-                    </View>
-                  </View>
-
-                  <ReadOnlyField
-                    label="Yesterday Mortality"
-                    value={yesterdayMetrics.yesterdayMortality}
-                  />
-                </View>
+          {activeFarm ? (
+            loadingDetails ? (
+              <View style={styles.loadingCard}>
+                <Text style={styles.loadingCardText}>Loading farm header & feed details...</Text>
               </View>
+            ) : (
+              <>
+                {offlineBannerMsg ? (
+                  <View style={styles.offlineBanner}>
+                    <Text style={styles.offlineBannerText}>{offlineBannerMsg}</Text>
+                  </View>
+                ) : null}
 
-              {/* C. Feed Consumption Section (§7.C) */}
-              <FeedSection
-                feedCards={feedFigures.feedCards}
-                inputs={feedInputs}
-                onChangeInput={handleChangeFeedInput}
-                hasExcludedLateFeed={feedFigures.hasExcludedLateFeed}
-                excludedLateFeedKg={feedFigures.totalExcludedLateFeedKg}
-              />
+                {/* B. Daily Transaction Header Fields */}
+                <View style={styles.panel}>
+                  <View style={styles.panelHeader}>
+                    <Text style={styles.panelHeaderText}>Daily Transaction</Text>
+                  </View>
+                  <View style={styles.panelBody}>
+                    <ReadOnlyField
+                      label="Farm Name *"
+                      value={headerDetails?.farmerName?.trim() || activeFarm.farmName}
+                    />
+                    <ReadOnlyField
+                      label="Supervisor Name"
+                      value={headerDetails?.supervisorName?.trim() || activeSupervisor?.name}
+                    />
 
-              {/* D. Daily Transaction Mortality Section (§7.D) */}
-              <MortalitySection
-                rows={mortalityRows}
-                enteredTotal={enteredMortalityTotal}
-                mode={formConfig.MORTALITY_TOTAL_MODE}
-                onAddRow={handleAddMortalityRow}
-                onRemoveRow={handleRemoveMortalityRow}
-                onChangeRow={handleChangeMortalityRow}
-                onChangeEnteredTotal={setEnteredMortalityTotal}
-                errors={formErrors.mortalityRows || {}}
-              />
-            </>
-          )}
+                    <View style={styles.twoColRow}>
+                      <View style={styles.col}>
+                        <ReadOnlyField
+                          label="Farm Total Feed Consumed"
+                          value={
+                            headerDetails
+                              ? Number(headerDetails.totalFeedCom ?? 0).toLocaleString()
+                              : '-'
+                          }
+                        />
+                      </View>
+                      <View style={styles.col}>
+                        <ReadOnlyField
+                          label="Transaction Date"
+                          value={txDateKey ? formatWebsiteDate(txDateKey) : '-'}
+                          highlight
+                        />
+                      </View>
+                    </View>
+
+                    <View style={styles.twoColRow}>
+                      <View style={styles.col}>
+                        <FormInput
+                          label="Average body Weight"
+                          required
+                          value={averageBodyWeight}
+                          onChangeText={setAverageBodyWeight}
+                          keyboardType="numeric"
+                          placeholder="0"
+                          suffix="g"
+                          error={formErrors.averageBodyWeight}
+                        />
+                      </View>
+                      <View style={styles.col}>
+                        <ReadOnlyField
+                          label="Today Total Mortality"
+                          value={String(todayMortality)}
+                          suffix="birds"
+                        />
+                      </View>
+                    </View>
+
+                    <View style={styles.twoColRow}>
+                      <View style={styles.col}>
+                        <ReadOnlyField
+                          label="Farm Total Feed Supply"
+                          value={
+                            headerDetails
+                              ? Number(headerDetails.totalFeedSupply ?? 0).toLocaleString()
+                              : '-'
+                          }
+                        />
+                      </View>
+                      <View style={styles.col}>
+                        <FormInput
+                          label="Total Culls"
+                          value={totalCulls}
+                          onChangeText={setTotalCulls}
+                          keyboardType="numeric"
+                          placeholder="0"
+                          suffix="birds"
+                        />
+                      </View>
+                    </View>
+
+                    <View style={styles.twoColRow}>
+                      <View style={styles.col}>
+                        <ReadOnlyField label="Farm Total Mortality" value={liveFarmTotalMort} />
+                      </View>
+                      <View style={styles.col}>
+                        <ReadOnlyField label="Farm Total Culls" value={liveFarmTotalCulls} />
+                      </View>
+                    </View>
+
+                    <View style={styles.twoColRow}>
+                      <View style={styles.col}>
+                        <ReadOnlyField
+                          label="No Of Chicks"
+                          value={
+                            headerDetails
+                              ? Number(headerDetails.chicksHouse ?? 0).toLocaleString()
+                              : '-'
+                          }
+                        />
+                      </View>
+                      <View style={styles.col}>
+                        <ReadOnlyField label="Bird Balance" value={liveBirdBalance} highlight />
+                      </View>
+                    </View>
+
+                    <View style={styles.twoColRow}>
+                      <View style={styles.col}>
+                        <ReadOnlyField
+                          label="Medicin Amount"
+                          value={
+                            headerDetails?.medicineAmount !== undefined &&
+                            headerDetails?.medicineAmount !== null
+                              ? Number(headerDetails.medicineAmount).toFixed(2)
+                              : '-'
+                          }
+                        />
+                      </View>
+                      <View style={styles.col}>
+                        <ReadOnlyField
+                          label="Total Bird Sale / Weight"
+                          value={
+                            headerDetails
+                              ? `${headerDetails.birdSale ?? 0} / ${headerDetails.birdSaleWeight ?? 0}`
+                              : '-'
+                          }
+                        />
+                      </View>
+                    </View>
+
+                    <View style={styles.twoColRow}>
+                      <View style={styles.col}>
+                        <ReadOnlyField
+                          label="Yesterday ABW"
+                          value={headerDetails ? String(headerDetails.yesterdayWeight ?? 0) : '-'}
+                        />
+                      </View>
+                      <View style={styles.col}>
+                        <ReadOnlyField
+                          label="Yesterday Mortality"
+                          value={
+                            headerDetails ? String(headerDetails.yesterdayMortality ?? 0) : '-'
+                          }
+                        />
+                      </View>
+                    </View>
+                  </View>
+                </View>
+
+                {/* C. Feed Consumption Cards */}
+                <FeedSection
+                  feedCards={feedCards}
+                  inputs={feedInputs}
+                  onChangeInput={handleChangeFeedInput}
+                  emptyMessage={feedEmptyMsg}
+                />
+
+                <View style={styles.totalFeedBanner}>
+                  <Text style={styles.totalFeedLabel}>Total Feed Consumed:</Text>
+                  <Text style={styles.totalFeedValue}>{totalFeedToday} bags</Text>
+                </View>
+
+                {/* D. Daily Transaction Mortality */}
+                <MortalitySection
+                  rows={mortalityRows}
+                  mode="derived"
+                  reasonsList={mortalityReasons}
+                  onAddRow={handleAddMortalityRow}
+                  onRemoveRow={handleRemoveMortalityRow}
+                  onChangeRow={handleChangeMortalityRow}
+                />
+              </>
+            )
+          ) : null}
         </ScrollView>
       </KeyboardAvoidingView>
 
-      {/* E. Fixed Bottom Bar (§5, §7.E) */}
+      {/* Date Validation Modal matching portal design */}
+      <Modal
+        visible={dateModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setDateModalVisible(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.dateModalCard}>
+            <View style={styles.dateModalHeader}>
+              <Text style={styles.dateModalTitle}>{dateModalTitle}</Text>
+              <TouchableOpacity onPress={() => setDateModalVisible(false)}>
+                <Ionicons name="close" size={20} color="#092F3D" />
+              </TouchableOpacity>
+            </View>
+            <View style={styles.dateModalBody}>
+              <Text style={styles.dateModalText}>{dateModalMessage}</Text>
+              <TouchableOpacity
+                onPress={() => setDateModalVisible(false)}
+                style={styles.dateModalOkBtn}
+              >
+                <Text style={styles.dateModalOkText}>OK</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* E. Fixed Bottom Bar */}
       <View style={styles.fixedBottomBar}>
-        {/* 1. Broiler Record Button (Thin Green Border #4CD964) */}
         <AppButton
           title="Broiler Record"
-          onPress={handleOpenBroilerRecord}
+          onPress={() => {
+            if (!activeFarm) {
+              Alert.alert('Select Farm', 'Please select a farm first to view its Broiler Record.');
+              return;
+            }
+            navigation.navigate('BroilerRecords');
+          }}
           hasGreenBorder
           disabled={!activeFarm}
           style={styles.actionBtn}
           textStyle={{ fontSize: typography.fontSize.small }}
         />
 
-        {/* 2. Cancel Entry Button */}
         <AppButton
-          title="Cancel Entry"
-          onPress={handleCancelEntry}
-          disabled={!activeFarm || saving}
-          style={styles.actionBtn}
-          textStyle={{ fontSize: typography.fontSize.small }}
-        />
-
-        {/* 3. Save Button (Disabled when saving or already entered) */}
-        <AppButton
-          title={isAlreadyEnteredToday ? 'Already Saved' : 'Save'}
+          title={alreadySavedForDate ? 'Already Saved' : 'Save'}
           onPress={handleSave}
           loading={saving}
-          disabled={!activeFarm || isAlreadyEnteredToday || saving}
+          disabled={isSaveDisabled}
           variant="primary"
           style={[styles.actionBtn, styles.saveBtn]}
           textStyle={{ fontSize: typography.fontSize.small }}
@@ -673,22 +759,10 @@ export default function DailyTransactionScreen({ navigation }) {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#EEF3F4',
-  },
-  scrollContent: {
-    padding: spacing.md,
-    paddingBottom: 90, // Leave clearance for fixed bottom bar
-  },
-  farmSelectPanel: {
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: colors.panelBorder,
-    borderRadius: layout.borderRadius.xs,
-    marginBottom: spacing.md,
-    overflow: 'hidden',
-  },
+  container: { flex: 1, backgroundColor: '#EEF3F4' },
+  logoutBtn: { paddingHorizontal: 8, paddingVertical: 4 },
+  logoutText: { color: '#FFFFFF', fontSize: 12, textDecorationLine: 'underline' },
+  scrollContent: { padding: spacing.md, paddingBottom: 92 },
   panel: {
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
@@ -709,48 +783,93 @@ const styles = StyleSheet.create({
     fontWeight: typography.fontWeight.bold,
     color: colors.sectionHeaderText,
   },
-  panelBody: {
-    padding: spacing.md,
-  },
-  farmHintBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#E7F2F5',
+  panelBody: { padding: spacing.md },
+  neutralBanner: {
+    marginTop: spacing.xs,
+    backgroundColor: '#F8FAFC',
     borderWidth: 1,
     borderColor: colors.panelBorder,
     borderRadius: layout.borderRadius.xs,
     padding: spacing.sm,
-    marginTop: spacing.xs,
   },
-  farmHintText: {
-    flex: 1,
+  neutralBannerText: {
     fontSize: typography.fontSize.tiny + 1,
-    color: '#004466',
-    fontWeight: typography.fontWeight.medium,
+    color: '#475569',
+    textAlign: 'center',
   },
-  alreadyEnteredBanner: {
-    flexDirection: 'row',
+  loadingCard: {
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: colors.panelBorder,
+    borderRadius: layout.borderRadius.xs,
+    padding: 16,
+    marginBottom: spacing.md,
     alignItems: 'center',
-    backgroundColor: '#FFEBEE',
-    borderWidth: 1.5,
-    borderColor: '#EF9A9A',
+  },
+  loadingCardText: { fontSize: typography.fontSize.small, color: '#64748B' },
+  offlineBanner: {
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1,
+    borderColor: '#FCD34D',
     borderRadius: layout.borderRadius.xs,
     padding: spacing.sm,
     marginBottom: spacing.md,
   },
-  alreadyEnteredText: {
-    flex: 1,
-    fontSize: typography.fontSize.small,
-    color: '#B71C1C',
+  offlineBannerText: {
+    fontSize: typography.fontSize.tiny + 1,
+    color: '#92400E',
     fontWeight: typography.fontWeight.bold,
+    textAlign: 'center',
   },
-  twoColRow: {
+  twoColRow: { flexDirection: 'row', justifyContent: 'space-between' },
+  col: { width: '48%' },
+  totalFeedBanner: {
+    backgroundColor: '#F0F9FF',
+    borderWidth: 1.5,
+    borderColor: colors.tableBorder,
+    borderRadius: layout.borderRadius.xs,
+    padding: 10,
+    marginBottom: spacing.md,
     flexDirection: 'row',
     justifyContent: 'space-between',
+    alignItems: 'center',
   },
-  col: {
-    width: '48%',
+  totalFeedLabel: { fontSize: typography.fontSize.body, fontWeight: 'bold', color: '#0C4A6E' },
+  totalFeedValue: { fontSize: typography.fontSize.subtitle + 1, fontWeight: 'bold', color: '#0C4A6E' },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
   },
+  dateModalCard: {
+    width: '100%',
+    maxWidth: 340,
+    backgroundColor: '#EFEFEF',
+    borderWidth: 1,
+    borderColor: '#769AB0',
+    borderRadius: 4,
+    overflow: 'hidden',
+  },
+  dateModalHeader: {
+    backgroundColor: '#7CA3BA',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  dateModalTitle: { fontSize: 15, fontWeight: 'bold', color: '#000000' },
+  dateModalBody: { padding: 20, alignItems: 'center' },
+  dateModalText: { fontSize: 18, color: '#000000', textAlign: 'center', marginBottom: 18 },
+  dateModalOkBtn: {
+    backgroundColor: '#7CA3BA',
+    paddingHorizontal: 22,
+    paddingVertical: 8,
+    borderRadius: 4,
+  },
+  dateModalOkText: { color: '#FFFFFF', fontWeight: 'bold', fontSize: 14 },
   fixedBottomBar: {
     position: 'absolute',
     bottom: 0,
@@ -765,18 +884,11 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: colors.panelBorder,
     elevation: 6,
-    shadowColor: colors.shadowColor,
-    shadowOffset: { width: 0, height: -3 },
-    shadowOpacity: 0.15,
-    shadowRadius: 3,
   },
   actionBtn: {
     flex: 1,
-    marginHorizontal: 3,
+    marginHorizontal: 4,
     minHeight: layout.minTouchTarget,
-    paddingHorizontal: 4,
   },
-  saveBtn: {
-    backgroundColor: '#C5DFE2',
-  },
+  saveBtn: { backgroundColor: '#C5DFE2' },
 });
