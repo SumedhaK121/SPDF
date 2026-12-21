@@ -984,6 +984,7 @@
       farmsRequestToken: 0,
       farmDetailsRequestToken: 0,
       headerDetails: null,
+      isLoadingFarmDetails: false,
       currentFeedItems: [],
       broilerRecordsRequestToken: 0,
       mortalityReasons: [],
@@ -1763,9 +1764,40 @@
       return { isValid: invalidMessages.length === 0, errors: invalidMessages };
     }
 
+    function getInactiveFarmReason() {
+      if (state.isLoadingFarmDetails) return '';
+      const hdr = state.headerDetails;
+      if (!hdr) return 'Chicks not updated';
+      const batchIdNum = Number(hdr.batchId ?? 0);
+      const chicksPlaced = Number(hdr.chicksHouse ?? 0);
+      const birdBal = Number(hdr.birdBalance ?? 0);
+      const txDateKey = getEffectiveTransactionDateKey();
+      if (!batchIdNum || chicksPlaced <= 0 || birdBal <= 0 || !txDateKey) {
+        return 'Chicks not updated';
+      }
+      return '';
+    }
+
     function updateTransactionDateGuard(showModalIfBlocked = false) {
       const alertBox = document.getElementById('alreadyEnteredAlert');
       if (alertBox) alertBox.classList.add('hidden');
+
+      if (state.isLoadingFarmDetails) {
+        disableSaveButton(true);
+        return;
+      }
+
+      const inactiveReason = getInactiveFarmReason();
+      if (inactiveReason) {
+        disableSaveButton(true);
+        if (showModalIfBlocked) {
+          openDateValidationModal(
+            'Notice',
+            `<div class="text-xl font-semibold text-black mb-1">${escapeHtml(inactiveReason)}</div><div class="text-sm text-slate-700">This farmer is not active or has no chicks / transaction date updated. Entry cannot be saved.</div>`
+          );
+        }
+        return;
+      }
 
       const farmId = state.farmer?.id;
       const dateKey = getEffectiveTransactionDateKey();
@@ -1795,6 +1827,9 @@
     }
 
     async function loadFarmHeaderAndFeeds(farmId, detailToken) {
+      state.isLoadingFarmDetails = true;
+      updateTransactionDateGuard(false);
+
       const feedsContainer = document.getElementById('feedsContainer');
       if (feedsContainer) {
         feedsContainer.innerHTML = '<div class="p-4 text-center text-xs text-slate-500 border border-[#A4C2C5] rounded bg-slate-50">Loading farm header & feed details...</div>';
@@ -1812,20 +1847,31 @@
         if (detailToken !== state.farmDetailsRequestToken) return;
 
         if (!response.ok || !data) {
-          const isNoBatch = response.status === 404 || response.status === 204 || !data;
+          state.isLoadingFarmDetails = false;
+          state.headerDetails = null;
+          state.currentFeedItems = [];
           if (feedsContainer) {
-            feedsContainer.innerHTML = isNoBatch
-              ? '<div class="p-3 text-center text-xs text-slate-600 border border-[#A4C2C5] rounded bg-slate-50">No active batch / header details available for this farm.</div>'
-              : '<div class="p-3 text-center text-xs text-slate-600 border border-[#A4C2C5] rounded bg-slate-50">No active batch / farm details available.</div>';
+            feedsContainer.innerHTML = '<div class="p-3 text-center text-xs text-slate-600 border border-[#A4C2C5] rounded bg-slate-50">Chicks not updated — no active batch or chicks available for this farmer.</div>';
           }
+          updateTransactionDateGuard(true);
+          updateCalculations();
           return;
         }
 
+        state.isLoadingFarmDetails = false;
         state.headerDetails = data;
         setOfflineCache(`header_${farmId}`, data);
         applyHeaderDetailsToUI(data);
 
         const txDate = (data.transactionNextDate || getFormattedTodayDate().key).split('T')[0];
+        if (!data.batchId || !data.transactionNextDate) {
+          state.currentFeedItems = [];
+          if (feedsContainer) {
+            feedsContainer.innerHTML = '<div class="p-3 text-center text-xs text-slate-600 border border-[#A4C2C5] rounded bg-slate-50">Chicks not updated — no active batch or transaction date available for this farmer.</div>';
+          }
+          updateCalculations();
+          return;
+        }
         const feedPayload = {
           farmId: Number(farmId),
           farmerId: Number(data.farmerId),
@@ -1878,6 +1924,7 @@
         updateCalculations();
       } catch (err) {
         if (detailToken !== state.farmDetailsRequestToken) return;
+        state.isLoadingFarmDetails = false;
         console.error('HeaderDetails / FarmTotalFeeds API error:', err);
         const cachedHeader = getOfflineCache(`header_${farmId}`);
         if (cachedHeader) {
@@ -1897,10 +1944,12 @@
             feedsContainer.prepend(notice);
           }
         } else {
+          state.headerDetails = null;
           state.currentFeedItems = [];
           if (feedsContainer) {
-            feedsContainer.innerHTML = '<div class="p-3 text-center text-xs text-slate-600 border border-[#A4C2C5] rounded bg-slate-50">No offline feed details available for this farm.</div>';
+            feedsContainer.innerHTML = '<div class="p-3 text-center text-xs text-slate-600 border border-[#A4C2C5] rounded bg-slate-50">Chicks not updated — no offline farm details available.</div>';
           }
+          updateTransactionDateGuard(true);
         }
         updateCalculations();
       }
@@ -1917,6 +1966,7 @@
       if (!fId) {
         state.farmer = null;
         state.headerDetails = null;
+        state.isLoadingFarmDetails = false;
         state.currentFeedItems = [];
         resetHeaderFieldsToDefault();
         form.classList.add('hidden');
@@ -1936,6 +1986,7 @@
         supervisorId: state.supervisor ? state.supervisor.id : ''
       };
       state.headerDetails = null;
+      state.isLoadingFarmDetails = true;
       state.currentFeedItems = [];
       resetHeaderFieldsToDefault();
 
@@ -2140,6 +2191,20 @@
     async function handleSaveTransaction() {
       if (!state.farmer) {
         alert("Please select a Farmer Name first.");
+        return;
+      }
+
+      if (state.isLoadingFarmDetails) {
+        alert("Please wait while farm details are loading.");
+        return;
+      }
+
+      const inactiveReason = getInactiveFarmReason();
+      if (inactiveReason) {
+        openDateValidationModal(
+          'Notice',
+          `<div class="text-xl font-semibold text-black mb-1">${escapeHtml(inactiveReason)}</div><div class="text-sm text-slate-700">This farmer is not active or has no chicks / transaction date updated. Entry cannot be saved.</div>`
+        );
         return;
       }
 

@@ -165,11 +165,12 @@ export default function DailyTransactionScreen({ navigation }) {
         setHeaderDetails(null);
         setFeedItems([]);
         updateActiveBatch(null);
-        setFeedEmptyMsg(
-          headerRes.noBatch
-            ? 'No active batch / header details available for this farm.'
-            : 'No active batch / farm details available.'
-        );
+        setFeedEmptyMsg('Chicks not updated — no active batch or chicks available for this farmer.');
+        if (showModalOnDateBlock) {
+          setDateModalTitle('Notice');
+          setDateModalMessage('Chicks not updated\n\nThis farmer has no active chicks or transaction date updated. Entry cannot be saved.');
+          setDateModalVisible(true);
+        }
         setLoadingDetails(false);
         return;
       }
@@ -185,11 +186,22 @@ export default function DailyTransactionScreen({ navigation }) {
       });
 
       const txDateKey = normalizeToIsoDateKey(hdr.transactionNextDate);
-      const isBadDate = isInvalidTransactionDate(txDateKey);
-      const isDup = await transactionService.isLiveEntrySavedForFarmDate(farmIdNum, txDateKey);
+      const isInactiveFarm =
+        !Number(hdr.batchId ?? 0) ||
+        Number(hdr.chicksHouse ?? 0) <= 0 ||
+        Number(hdr.birdBalance ?? 0) <= 0 ||
+        !txDateKey;
+      const isBadDate = Boolean(txDateKey) && isInvalidTransactionDate(txDateKey);
+      const isDup = txDateKey
+        ? await transactionService.isLiveEntrySavedForFarmDate(farmIdNum, txDateKey)
+        : false;
       setAlreadySavedForDate(isDup);
 
-      if (showModalOnDateBlock && isBadDate) {
+      if (showModalOnDateBlock && isInactiveFarm) {
+        setDateModalTitle('Notice');
+        setDateModalMessage('Chicks not updated\n\nThis farmer has no active chicks or transaction date updated. Entry cannot be saved.');
+        setDateModalVisible(true);
+      } else if (showModalOnDateBlock && isBadDate) {
         setDateModalTitle('Date Validation Alert!!!');
         setDateModalMessage('Invalid Transaction\nDate!!!');
         setDateModalVisible(true);
@@ -307,9 +319,19 @@ export default function DailyTransactionScreen({ navigation }) {
     return (Number(headerDetails.farmTotalCull ?? 0) + todayCullsNum).toLocaleString();
   }, [headerDetails, todayCullsNum]);
 
+  const isInactiveFarm = useMemo(() => {
+    if (!headerDetails) return true;
+    const batchNum = Number(headerDetails.batchId ?? 0);
+    const chicksPlaced = Number(headerDetails.chicksHouse ?? 0);
+    const birdBal = Number(headerDetails.birdBalance ?? 0);
+    return !batchNum || chicksPlaced <= 0 || birdBal <= 0 || !txDateKey;
+  }, [headerDetails, txDateKey]);
+
   const isSaveDisabled =
     !activeFarm ||
+    loadingDetails ||
     !headerDetails ||
+    isInactiveFarm ||
     isInvalidDate ||
     alreadySavedForDate ||
     !feedValidation.isValid ||
@@ -360,8 +382,18 @@ export default function DailyTransactionScreen({ navigation }) {
   };
 
   const handleSave = async () => {
-    if (!activeFarm || !headerDetails) {
+    if (!activeFarm) {
       Alert.alert('Select Farmer', 'Please select a Farmer Name first.');
+      return;
+    }
+    if (loadingDetails) {
+      Alert.alert('Please Wait', 'Loading farm details...');
+      return;
+    }
+    if (!headerDetails || isInactiveFarm) {
+      setDateModalTitle('Notice');
+      setDateModalMessage('Chicks not updated\n\nThis farmer has no active chicks or transaction date updated. Entry cannot be saved.');
+      setDateModalVisible(true);
       return;
     }
     if (isInvalidDate) {
