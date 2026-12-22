@@ -15,14 +15,15 @@ import {
   View,
   Text,
   ScrollView,
+  RefreshControl,
   StyleSheet,
-  SafeAreaView,
   Alert,
   KeyboardAvoidingView,
   Platform,
   TouchableOpacity,
   Modal,
 } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, typography, layout, spacing } from '../theme';
 import { formConfig } from '../config/formConfig';
@@ -34,6 +35,7 @@ import {
   formatWebsiteDate,
   normalizeToIsoDateKey,
   isInvalidTransactionDate,
+  getDateValidationMessage,
 } from '../utils/dateUtils';
 import { parseSafeNumber, formatNumber } from '../utils/numberUtils';
 import { calculateMortalitySummary } from '../utils/mortalityCalculations';
@@ -49,6 +51,7 @@ import AppButton from '../components/AppButton';
 import { LoadingView } from '../components/StateViews';
 
 export default function DailyTransactionScreen({ navigation }) {
+  const insets = useSafeAreaInsets();
   const {
     currentUser,
     activeBranch,
@@ -57,10 +60,12 @@ export default function DailyTransactionScreen({ navigation }) {
     selectFarm,
     updateActiveBatch,
     refreshQueueStatus,
+    syncNow,
     logout,
   } = useSession();
 
   const [loadingFarms, setLoadingFarms] = useState(true);
+  const [refreshingScreen, setRefreshingScreen] = useState(false);
   const [farmsList, setFarmsList] = useState([]);
   const [farmsNotice, setFarmsNotice] = useState('');
 
@@ -186,6 +191,14 @@ export default function DailyTransactionScreen({ navigation }) {
       });
 
       const txDateKey = normalizeToIsoDateKey(hdr.transactionNextDate);
+      if (!headerRes.fromCache && txDateKey) {
+        await transactionService.reconcileLiveSavedRecordsWithHeader(
+          farmIdNum,
+          hdr.batchId,
+          txDateKey
+        );
+      }
+
       const isInactiveFarm =
         !Number(hdr.batchId ?? 0) ||
         Number(hdr.chicksHouse ?? 0) <= 0 ||
@@ -193,7 +206,9 @@ export default function DailyTransactionScreen({ navigation }) {
         !txDateKey;
       const isBadDate = Boolean(txDateKey) && isInvalidTransactionDate(txDateKey);
       const isDup = txDateKey
-        ? await transactionService.isLiveEntrySavedForFarmDate(farmIdNum, txDateKey)
+        ? await transactionService.isLiveEntrySavedForFarmDate(farmIdNum, txDateKey, {
+            fromCache: headerRes.fromCache,
+          })
         : false;
       setAlreadySavedForDate(isDup);
 
@@ -203,7 +218,7 @@ export default function DailyTransactionScreen({ navigation }) {
         setDateModalVisible(true);
       } else if (showModalOnDateBlock && isBadDate) {
         setDateModalTitle('Date Validation Alert!!!');
-        setDateModalMessage('Invalid Transaction\nDate!!!');
+        setDateModalMessage(getDateValidationMessage(txDateKey));
         setDateModalVisible(true);
       } else if (showModalOnDateBlock && isDup) {
         setDateModalTitle('Already Entered');
@@ -241,6 +256,37 @@ export default function DailyTransactionScreen({ navigation }) {
       loadFarmDetailsAndFeeds(activeFarm, false);
     }
   }, []);
+
+  // Refresh farms + active farmer details in-place without logging out
+  const handleRefreshForm = useCallback(async () => {
+    const supId = activeSupervisor?.supId ?? currentUser?.supId ?? currentUser?.userId;
+    const branchId = activeBranch?.branchId ?? activeBranch?.id;
+    setRefreshingScreen(true);
+    try {
+      await syncNow();
+      if (supId && branchId !== null && branchId !== undefined) {
+        const [farmsRes, reasonsRes] = await Promise.all([
+          farmService.getLiveFarms(branchId, supId),
+          transactionService.getLiveMortalityReasons(),
+        ]);
+        setFarmsList(farmsRes.farms || []);
+        setMortalityReasons(reasonsRes || []);
+      }
+      if (activeFarm) {
+        await loadFarmDetailsAndFeeds(activeFarm, false);
+      }
+    } finally {
+      setRefreshingScreen(false);
+    }
+  }, [activeBranch, activeSupervisor, currentUser, activeFarm, loadFarmDetailsAndFeeds, syncNow]);
+
+  // Dismiss validation/notice modal -> keep user logged in on the form & refresh status silently
+  const handleDismissDateModal = useCallback(() => {
+    setDateModalVisible(false);
+    if (activeFarm && !loadingDetails) {
+      loadFarmDetailsAndFeeds(activeFarm, false);
+    }
+  }, [activeFarm, loadingDetails, loadFarmDetailsAndFeeds]);
 
   const handleSelectFarmOption = (farmOption) => {
     if (activeFarm && String(activeFarm.id) === String(farmOption.id)) return;
@@ -398,7 +444,7 @@ export default function DailyTransactionScreen({ navigation }) {
     }
     if (isInvalidDate) {
       setDateModalTitle('Date Validation Alert!!!');
-      setDateModalMessage('Invalid Transaction\nDate!!!');
+      setDateModalMessage(getDateValidationMessage(txDateKey));
       setDateModalVisible(true);
       return;
     }
@@ -482,16 +528,28 @@ export default function DailyTransactionScreen({ navigation }) {
     }
   };
 
+  const renderAppBarActions = () => (
+    <View style={styles.headerActionsRow}>
+      <TouchableOpacity
+        onPress={handleRefreshForm}
+        style={styles.refreshHeaderBtn}
+        accessibilityLabel="Refresh"
+        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+      >
+        <Ionicons name="refresh-outline" size={19} color="#FFFFFF" />
+      </TouchableOpacity>
+      <TouchableOpacity onPress={handleLogoutPress} style={styles.logoutBtn}>
+        <Text style={styles.logoutText}>Logout</Text>
+      </TouchableOpacity>
+    </View>
+  );
+
   if (loadingFarms) {
     return (
-      <SafeAreaView style={styles.container}>
+      <SafeAreaView style={styles.container} edges={['bottom', 'left', 'right']}>
         <AppBar
           title="Daily Transaction"
-          rightAction={
-            <TouchableOpacity onPress={handleLogoutPress} style={styles.logoutBtn}>
-              <Text style={styles.logoutText}>Logout</Text>
-            </TouchableOpacity>
-          }
+          rightAction={renderAppBarActions()}
         />
         <LoadingView message="Loading farms..." />
       </SafeAreaView>
@@ -499,14 +557,10 @@ export default function DailyTransactionScreen({ navigation }) {
   }
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['left', 'right']}>
       <AppBar
         title="Daily Transaction"
-        rightAction={
-          <TouchableOpacity onPress={handleLogoutPress} style={styles.logoutBtn}>
-            <Text style={styles.logoutText}>Logout</Text>
-          </TouchableOpacity>
-        }
+        rightAction={renderAppBarActions()}
       />
       <SelectionSummary />
 
@@ -517,6 +571,13 @@ export default function DailyTransactionScreen({ navigation }) {
         <ScrollView
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshingScreen}
+              onRefresh={handleRefreshForm}
+              colors={[colors.appBar]}
+            />
+          }
         >
           {/* A. Select Farmer Dropdown (Form stays hidden until supervisor chooses) */}
           <View style={styles.panel}>
@@ -736,20 +797,20 @@ export default function DailyTransactionScreen({ navigation }) {
         visible={dateModalVisible}
         transparent
         animationType="fade"
-        onRequestClose={() => setDateModalVisible(false)}
+        onRequestClose={handleDismissDateModal}
       >
         <View style={styles.modalBackdrop}>
           <View style={styles.dateModalCard}>
             <View style={styles.dateModalHeader}>
               <Text style={styles.dateModalTitle}>{dateModalTitle}</Text>
-              <TouchableOpacity onPress={() => setDateModalVisible(false)}>
+              <TouchableOpacity onPress={handleDismissDateModal}>
                 <Ionicons name="close" size={20} color="#092F3D" />
               </TouchableOpacity>
             </View>
             <View style={styles.dateModalBody}>
               <Text style={styles.dateModalText}>{dateModalMessage}</Text>
               <TouchableOpacity
-                onPress={() => setDateModalVisible(false)}
+                onPress={handleDismissDateModal}
                 style={styles.dateModalOkBtn}
               >
                 <Text style={styles.dateModalOkText}>OK</Text>
@@ -759,8 +820,13 @@ export default function DailyTransactionScreen({ navigation }) {
         </View>
       </Modal>
 
-      {/* E. Fixed Bottom Bar */}
-      <View style={styles.fixedBottomBar}>
+      {/* E. Bottom Action Bar kept safely above Android system navigation buttons */}
+      <View
+        style={[
+          styles.fixedBottomBar,
+          { paddingBottom: Math.max(insets.bottom, 16) + 12 },
+        ]}
+      >
         <AppButton
           title="Broiler Record"
           onPress={() => {
@@ -792,9 +858,11 @@ export default function DailyTransactionScreen({ navigation }) {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#EEF3F4' },
+  headerActionsRow: { flexDirection: 'row', alignItems: 'center' },
+  refreshHeaderBtn: { paddingHorizontal: 6, paddingVertical: 4, marginRight: 2 },
   logoutBtn: { paddingHorizontal: 8, paddingVertical: 4 },
   logoutText: { color: '#FFFFFF', fontSize: 12, textDecorationLine: 'underline' },
-  scrollContent: { padding: spacing.md, paddingBottom: 92 },
+  scrollContent: { padding: spacing.md, paddingBottom: 24 },
   panel: {
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
@@ -894,7 +962,7 @@ const styles = StyleSheet.create({
   },
   dateModalTitle: { fontSize: 15, fontWeight: 'bold', color: '#000000' },
   dateModalBody: { padding: 20, alignItems: 'center' },
-  dateModalText: { fontSize: 18, color: '#000000', textAlign: 'center', marginBottom: 18 },
+  dateModalText: { fontSize: 15, lineHeight: 22, color: '#000000', textAlign: 'center', marginBottom: 18 },
   dateModalOkBtn: {
     backgroundColor: '#7CA3BA',
     paddingHorizontal: 22,
@@ -903,19 +971,19 @@ const styles = StyleSheet.create({
   },
   dateModalOkText: { color: '#FFFFFF', fontWeight: 'bold', fontSize: 14 },
   fixedBottomBar: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    height: 64,
     backgroundColor: '#FFFFFF',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    paddingTop: 10,
     paddingHorizontal: spacing.sm,
     borderTopWidth: 1,
     borderTopColor: colors.panelBorder,
     elevation: 6,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: -2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 4,
   },
   actionBtn: {
     flex: 1,

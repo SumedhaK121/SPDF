@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>SPBF Broiler Management — Live Portal</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
@@ -102,6 +102,7 @@
       </div>
       <div id="appBarMeta" style="display: none;" class="text-right items-center gap-2">
         <div id="metaBranch" class="text-[#DA8CFF] font-bold text-sm uppercase leading-tight tracking-wide">SPBF</div>
+        <button onclick="refreshCurrentView()" class="text-xs text-white/85 hover:text-white underline ml-1.5 cursor-pointer" title="Refresh Data">Refresh</button>
         <button onclick="handleLogout()" class="text-xs text-white/70 hover:text-white underline ml-2 cursor-pointer" title="Logout">Logout</button>
       </div>
     </header>
@@ -179,11 +180,11 @@
         <div class="bg-[#F4F6F8] w-full max-w-sm rounded shadow-2xl border border-[#7FAAC4] overflow-hidden">
           <div class="bg-[#7EA8C4] px-3 py-1.5 flex items-center justify-between text-black">
             <span id="dateValidationModalTitle" class="font-bold text-sm tracking-tight">Date Validation Alert!!!</span>
-            <button type="button" onclick="closeDateValidationModal()" class="text-[#3A5A70] hover:text-black font-bold text-base leading-none cursor-pointer px-1" aria-label="Close">×</button>
+            <button type="button" onclick="closeDateValidationModal(true)" class="text-[#3A5A70] hover:text-black font-bold text-base leading-none cursor-pointer px-1" aria-label="Close">×</button>
           </div>
           <div class="px-6 py-5 text-center bg-white">
             <div id="dateValidationModalBody" class="text-2xl sm:text-3xl font-normal text-black leading-snug mb-5">Invalid Transaction<br>Date!!!</div>
-            <button type="button" onclick="closeDateValidationModal()" class="px-5 py-1.5 bg-[#6E9BB8] hover:bg-[#5B89A7] text-white font-semibold text-xs rounded shadow-xs cursor-pointer transition">
+            <button type="button" onclick="closeDateValidationModal(true)" class="px-5 py-1.5 bg-[#6E9BB8] hover:bg-[#5B89A7] text-white font-semibold text-xs rounded shadow-xs cursor-pointer transition">
               OK
             </button>
           </div>
@@ -594,7 +595,7 @@
         </div>
 
         <!-- FIXED BOTTOM ACTION BAR -->
-        <div id="bottomBar" class="fixed bottom-0 left-0 right-0 bg-white border-t border-[#A4C2C5] py-2.5 px-4 shadow-xl z-30 flex justify-center">
+        <div id="bottomBar" style="padding-bottom: max(0.625rem, env(safe-area-inset-bottom, 0px));" class="fixed bottom-0 left-0 right-0 bg-white border-t border-[#A4C2C5] pt-2.5 px-4 shadow-xl z-30 flex justify-center">
           <div class="max-w-3xl w-full flex items-center justify-between gap-4">
             <button onclick="openBroilerRecordScreen()" class="flex-1 h-11 bg-[#B8D4D6] hover:bg-[#A4C2C5] border-2 border-[#4CD964] text-[#333333] font-bold text-xs sm:text-sm rounded shadow flex items-center justify-center transition cursor-pointer">
               Broiler Record
@@ -940,6 +941,7 @@
     const STORAGE_KEY_DATE = 'spbf_active_date_v1';
     const STORAGE_KEY_SYNC_QUEUE = 'spbf_pending_sync_queue_v1';
     const STORAGE_KEY_OFFLINE_CACHE = 'spbf_offline_cache_v1';
+    const STORAGE_KEY_SESSION = 'spbf_session_v1';
 
     function getFormattedTodayDate() {
       const now = new Date();
@@ -984,6 +986,7 @@
       farmsRequestToken: 0,
       farmDetailsRequestToken: 0,
       headerDetails: null,
+      isHeaderFromCache: false,
       isLoadingFarmDetails: false,
       currentFeedItems: [],
       broilerRecordsRequestToken: 0,
@@ -1026,6 +1029,48 @@
         localStorage.setItem(STORAGE_KEY_OFFLINE_CACHE, JSON.stringify(state.offlineCache || {}));
       } catch (err) {
         console.warn('LocalStorage save error:', err);
+      }
+    }
+
+    function saveSessionState() {
+      try {
+        if (!state.isLoggedIn || !state.currentUser) return;
+        const payload = {
+          isLoggedIn: true,
+          currentUser: state.currentUser,
+          supervisor: state.supervisor,
+          branch: state.branch,
+          branchId: state.branchId,
+          selectedFarmId: state.farmer ? String(state.farmer.id) : '',
+          currentScreen: state.currentScreen && state.currentScreen !== 'loginScreen'
+            ? state.currentScreen
+            : 'dailyTransactionScreen'
+        };
+        localStorage.setItem(STORAGE_KEY_SESSION, JSON.stringify(payload));
+      } catch (err) {
+        console.warn('Session save error:', err);
+      }
+    }
+
+    function loadSessionState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY_SESSION);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.isLoggedIn && parsed.currentUser) {
+          return parsed;
+        }
+      } catch (err) {
+        console.warn('Session load error:', err);
+      }
+      return null;
+    }
+
+    function clearSessionState() {
+      try {
+        localStorage.removeItem(STORAGE_KEY_SESSION);
+      } catch (err) {
+        console.warn('Session clear error:', err);
       }
     }
 
@@ -1158,7 +1203,7 @@
         }
 
         if (syncedCount > 0 && state.farmer && syncedFarmIds.has(String(state.farmer.id)) && navigator.onLine !== false) {
-          loadFarmHeaderAndFeeds(state.farmer.id, state.farmDetailsRequestToken);
+          loadFarmHeaderAndFeeds(state.farmer.id, state.farmDetailsRequestToken, false);
         }
       } finally {
         state.isSyncing = false;
@@ -1192,7 +1237,7 @@
       updateHeaderAndBanner();
     }
 
-    function init() {
+    async function init() {
       // 0. Transaction date is driven by the farm's next pending date (transactionNextDate) from API
       const dispDateEl = document.getElementById('dispDate');
       if (dispDateEl) dispDateEl.textContent = '-';
@@ -1200,16 +1245,34 @@
       // 1. Load persisted data from localStorage
       loadPersistedState();
 
-      // 2. Initialize hierarchy
-      resetHierarchyDropdowns();
+      // 2. Restore saved login session if user refreshed/reloaded the page (never log out on reload)
+      const savedSession = loadSessionState();
+      if (savedSession) {
+        state.isLoggedIn = true;
+        state.currentUser = savedSession.currentUser;
+        state.supervisor = savedSession.supervisor || null;
 
-      // 3. Render Broiler Records from persisted state
-      renderBroilerRecords();
+        if (!savedSession.branch) {
+          resetHierarchyDropdowns();
+          goToScreen('dailyTransactionScreen');
+          openBranchModal(savedSession.currentUser);
+          ensureMortalityReasonsLoaded();
+        } else {
+          await selectBranch(savedSession.branch, savedSession.selectedFarmId || '');
+          if (savedSession.currentScreen === 'recordsScreen' && state.farmer) {
+            goToScreen('recordsScreen');
+          } else {
+            goToScreen('dailyTransactionScreen');
+          }
+        }
+      } else {
+        // 3. Initialize clean hierarchy and start on Login Screen
+        resetHierarchyDropdowns();
+        renderBroilerRecords();
+        goToScreen('loginScreen');
+      }
 
-      // 4. Start on clean Login Screen (breadcrumbs and branch badge hidden)
-      goToScreen('loginScreen');
-
-      // 5. Monitor network connectivity for offline saving & automatic background sync
+      // 4. Monitor network connectivity for offline saving & automatic background sync
       updateSyncStatusUI();
       window.addEventListener('online', () => {
         updateSyncStatusUI();
@@ -1218,6 +1281,32 @@
       window.addEventListener('offline', () => {
         updateSyncStatusUI();
       });
+    }
+
+    async function refreshCurrentView() {
+      if (!state.isLoggedIn) return;
+      if (navigator.onLine !== false) {
+        await syncPendingTransactions(false);
+      }
+      if (state.currentScreen === 'recordsScreen' && state.farmer) {
+        await renderBroilerRecords();
+        return;
+      }
+      const currentFarmId = state.farmer ? String(state.farmer.id) : '';
+      if (state.branch) {
+        await Promise.all([
+          populateFarmersForCurrentSupervisor(),
+          ensureMortalityReasonsLoaded()
+        ]);
+        const fSel = document.getElementById('farmerSelect');
+        if (fSel && currentFarmId) {
+          const exists = Array.from(fSel.options).some(o => o.value === currentFarmId);
+          if (exists) {
+            fSel.value = currentFarmId;
+            await loadFarmHeaderAndFeeds(currentFarmId, ++state.farmDetailsRequestToken, false);
+          }
+        }
+      }
     }
 
     function openBranchModal(account) {
@@ -1252,13 +1341,14 @@
     async function selectBranchFromModal(branch) {
       const modal = document.getElementById('branchModal');
       if (modal) modal.style.display = 'none';
-      closeDateValidationModal();
+      closeDateValidationModal(false);
 
       await selectBranch(branch);
       goToScreen('dailyTransactionScreen');
+      saveSessionState();
     }
 
-    async function selectBranch(branch) {
+    async function selectBranch(branch, restoreFarmId = '') {
       state.branch = branch;
       const matchedBranch = (state.currentUser && Array.isArray(state.currentUser.branchObjects))
         ? state.currentUser.branchObjects.find(b => b.name === branch)
@@ -1283,14 +1373,21 @@
         ensureMortalityReasonsLoaded()
       ]);
 
-      // Keep "--select farmer--" selected so supervisor explicitly chooses a farmer
       const fSel = document.getElementById('farmerSelect');
-      if (fSel) {
-        fSel.value = '';
+      const targetRestoreId = restoreFarmId ? String(restoreFarmId) : '';
+      const hasRestoreOption = fSel && targetRestoreId && Array.from(fSel.options).some(o => o.value === targetRestoreId);
+      if (hasRestoreOption) {
+        fSel.value = targetRestoreId;
+        await handleFarmerSelect(targetRestoreId, false);
+      } else {
+        if (fSel) {
+          fSel.value = '';
+        }
+        await handleFarmerSelect('');
       }
-      handleFarmerSelect('');
 
       updateHeaderAndBanner();
+      saveSessionState();
     }
 
     function escapeHtml(str) {
@@ -1580,7 +1677,7 @@
       }).join('');
     }
 
-    function applyHeaderDetailsToUI(header) {
+    function applyHeaderDetailsToUI(header, showModalIfBlocked = true) {
       if (!header) return;
       const farmerName = String(header.farmerName || (state.farmer ? state.farmer.name : '')).trim();
       const supName = String(header.supervisorName || (state.supervisor ? state.supervisor.name : '')).trim();
@@ -1615,7 +1712,7 @@
       document.getElementById('dispYesterdayABW').textContent = header.yesterdayWeight ?? 0;
       document.getElementById('dispYesterdayMort').textContent = header.yesterdayMortality ?? 0;
 
-      updateTransactionDateGuard(true);
+      updateTransactionDateGuard(showModalIfBlocked);
       updateHeaderAndBanner();
     }
 
@@ -1644,9 +1741,65 @@
       const str = String(rawDate).trim().split('T')[0];
       const isoMatch = str.match(/^(\d{4})-(\d{2})-(\d{2})$/);
       if (isoMatch) return str;
-      const dmyMatch = str.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+      const slashIsoMatch = str.match(/^(\d{4})\/(\d{2})\/(\d{2})$/);
+      if (slashIsoMatch) return `${slashIsoMatch[1]}-${slashIsoMatch[2]}-${slashIsoMatch[3]}`;
+      const dmyMatch = str.match(/^(\d{2})[\/\-](\d{2})[\/\-](\d{4})$/);
       if (dmyMatch) return `${dmyMatch[3]}-${dmyMatch[2]}-${dmyMatch[1]}`;
       return '';
+    }
+
+    function getEarliestAllowedDateKey() {
+      const d = new Date();
+      d.setDate(d.getDate() - 4);
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    }
+
+    function getInvalidDateModalHtml(dateKey) {
+      const diff = getTransactionDateDiffFromToday(dateKey);
+      if (diff !== null && diff > 4) {
+        const earliestDisplay = formatApiDateForDisplay(getEarliestAllowedDateKey());
+        const txDisplay = formatApiDateForDisplay(dateKey);
+        return `<div>Invalid Transaction<br>Date!!!</div><div class="text-sm text-slate-700 mt-3 leading-relaxed">Entry for <strong>${escapeHtml(txDisplay)}</strong> is more than 4 days old. Only entries from <strong>${escapeHtml(earliestDisplay)}</strong> onwards can be submitted. Please ask Admin to complete earlier entries first.</div>`;
+      }
+      return 'Invalid Transaction<br>Date!!!';
+    }
+
+    function reconcileSavedRecordsWithHeader(farmId, batchId, serverNextDateKey) {
+      if (!farmId || !serverNextDateKey) return;
+      const pendingIds = new Set((state.pendingSyncQueue || []).map(q => q.id));
+      const prevLen = (state.savedRecords || []).length;
+      state.savedRecords = (state.savedRecords || []).filter(r => {
+        if (String(r.farmerId) !== String(farmId)) return true;
+        if (batchId && r.batchId && String(r.batchId) !== String(batchId)) return true;
+        if (pendingIds.has(r.id) || r.syncStatus === 'PENDING') return true;
+        const recDateKey = normalizeToIsoDateKey(r.dateKey || r.date);
+        return !(recDateKey && recDateKey >= serverNextDateKey);
+      });
+      if (state.savedRecords.length !== prevLen) {
+        if (state.offlineCache && batchId) {
+          delete state.offlineCache[`records_${farmId}_${batchId}`];
+        }
+        persistState();
+      }
+    }
+
+    function reconcileSavedRecordsWithBroilerRecords(farmId, batchId, apiIsoDatesSet) {
+      if (!farmId || !(apiIsoDatesSet instanceof Set)) return;
+      const pendingIds = new Set((state.pendingSyncQueue || []).map(q => q.id));
+      const prevLen = (state.savedRecords || []).length;
+      state.savedRecords = (state.savedRecords || []).filter(r => {
+        if (String(r.farmerId) !== String(farmId)) return true;
+        if (batchId && r.batchId && String(r.batchId) !== String(batchId)) return true;
+        if (pendingIds.has(r.id) || r.syncStatus === 'PENDING') return true;
+        const recDateKey = normalizeToIsoDateKey(r.dateKey || r.date);
+        return !(recDateKey && !apiIsoDatesSet.has(recDateKey));
+      });
+      if (state.savedRecords.length !== prevLen) {
+        persistState();
+      }
     }
 
     function getEffectiveTransactionDateKey() {
@@ -1684,6 +1837,17 @@
 
     function isEntryAlreadySavedForFarmDate(farmId, dateKey) {
       if (!farmId || !dateKey) return false;
+      const hasPendingInQueue = (state.pendingSyncQueue || []).some(
+        q =>
+          String(q.farmId ?? q.farmerId ?? '') === String(farmId) &&
+          String(q.transactionDate ?? '') === String(dateKey)
+      );
+      if (hasPendingInQueue) return true;
+
+      // When online with fresh live HeaderDetails, Azure's transactionNextDate is authoritative
+      // (so entries cancelled on the original portal can be re-saved immediately).
+      if (!state.isHeaderFromCache && navigator.onLine !== false) return false;
+
       return (state.savedRecords || []).some(
         r => String(r.farmerId) === String(farmId) && String(r.dateKey) === String(dateKey)
       );
@@ -1698,9 +1862,18 @@
       if (modal) modal.style.display = 'flex';
     }
 
-    function closeDateValidationModal() {
+    function closeDateValidationModal(shouldRefreshOnForm = false) {
       const modal = document.getElementById('dateValidationModal');
       if (modal) modal.style.display = 'none';
+      if (
+        shouldRefreshOnForm &&
+        state.isLoggedIn &&
+        state.farmer &&
+        !state.isLoadingFarmDetails &&
+        navigator.onLine !== false
+      ) {
+        loadFarmHeaderAndFeeds(state.farmer.id, ++state.farmDetailsRequestToken, false);
+      }
     }
 
     function disableSaveButton(disabled) {
@@ -1809,7 +1982,7 @@
       if (isInvalidDate) {
         disableSaveButton(true);
         if (showModalIfBlocked) {
-          openDateValidationModal('Date Validation Alert!!!', 'Invalid Transaction<br>Date!!!');
+          openDateValidationModal('Date Validation Alert!!!', getInvalidDateModalHtml(dateKey));
         }
       } else if (alreadySaved) {
         disableSaveButton(true);
@@ -1826,7 +1999,7 @@
       }
     }
 
-    async function loadFarmHeaderAndFeeds(farmId, detailToken) {
+    async function loadFarmHeaderAndFeeds(farmId, detailToken, showModalOnBlock = true) {
       state.isLoadingFarmDetails = true;
       updateTransactionDateGuard(false);
 
@@ -1848,20 +2021,26 @@
 
         if (!response.ok || !data) {
           state.isLoadingFarmDetails = false;
+          state.isHeaderFromCache = false;
           state.headerDetails = null;
           state.currentFeedItems = [];
           if (feedsContainer) {
             feedsContainer.innerHTML = '<div class="p-3 text-center text-xs text-slate-600 border border-[#A4C2C5] rounded bg-slate-50">Chicks not updated — no active batch or chicks available for this farmer.</div>';
           }
-          updateTransactionDateGuard(true);
+          updateTransactionDateGuard(showModalOnBlock);
           updateCalculations();
           return;
         }
 
         state.isLoadingFarmDetails = false;
+        state.isHeaderFromCache = false;
         state.headerDetails = data;
         setOfflineCache(`header_${farmId}`, data);
-        applyHeaderDetailsToUI(data);
+        const liveTxDateKey = normalizeToIsoDateKey(data.transactionNextDate);
+        if (liveTxDateKey) {
+          reconcileSavedRecordsWithHeader(farmId, data.batchId, liveTxDateKey);
+        }
+        applyHeaderDetailsToUI(data, showModalOnBlock);
 
         const txDate = (data.transactionNextDate || getFormattedTodayDate().key).split('T')[0];
         if (!data.batchId || !data.transactionNextDate) {
@@ -1928,8 +2107,9 @@
         console.error('HeaderDetails / FarmTotalFeeds API error:', err);
         const cachedHeader = getOfflineCache(`header_${farmId}`);
         if (cachedHeader) {
+          state.isHeaderFromCache = true;
           state.headerDetails = cachedHeader;
-          applyHeaderDetailsToUI(cachedHeader);
+          applyHeaderDetailsToUI(cachedHeader, showModalOnBlock);
           const cachedFeeds = getOfflineCache(`feeds_${farmId}_${cachedHeader.batchId}`);
           if (Array.isArray(cachedFeeds)) {
             state.currentFeedItems = cachedFeeds;
@@ -1944,18 +2124,19 @@
             feedsContainer.prepend(notice);
           }
         } else {
+          state.isHeaderFromCache = false;
           state.headerDetails = null;
           state.currentFeedItems = [];
           if (feedsContainer) {
             feedsContainer.innerHTML = '<div class="p-3 text-center text-xs text-slate-600 border border-[#A4C2C5] rounded bg-slate-50">Chicks not updated — no offline farm details available.</div>';
           }
-          updateTransactionDateGuard(true);
+          updateTransactionDateGuard(showModalOnBlock);
         }
         updateCalculations();
       }
     }
 
-    async function handleFarmerSelect(fId) {
+    async function handleFarmerSelect(fId, showModalOnBlock = true) {
       const form = document.getElementById('formContainer');
       const banner = document.getElementById('selectPromptBanner');
       const alertBox = document.getElementById('alreadyEnteredAlert');
@@ -1966,12 +2147,14 @@
       if (!fId) {
         state.farmer = null;
         state.headerDetails = null;
+        state.isHeaderFromCache = false;
         state.isLoadingFarmDetails = false;
         state.currentFeedItems = [];
         resetHeaderFieldsToDefault();
         form.classList.add('hidden');
         banner.classList.remove('hidden');
         updateHeaderAndBanner();
+        saveSessionState();
         return;
       }
 
@@ -1986,11 +2169,13 @@
         supervisorId: state.supervisor ? state.supervisor.id : ''
       };
       state.headerDetails = null;
+      state.isHeaderFromCache = false;
       state.isLoadingFarmDetails = true;
       state.currentFeedItems = [];
       resetHeaderFieldsToDefault();
 
       updateHeaderAndBanner();
+      saveSessionState();
 
       // Update screen displays
       document.getElementById('dispFarmerName').textContent = state.farmer.name;
@@ -2028,7 +2213,7 @@
 
       updateTransactionDateGuard(false);
       updateCalculations();
-      await loadFarmHeaderAndFeeds(fId, detailToken);
+      await loadFarmHeaderAndFeeds(fId, detailToken, showModalOnBlock);
     }
 
     function updateHeaderAndBanner() {
@@ -2210,7 +2395,7 @@
 
       const targetDateKey = getEffectiveTransactionDateKey();
       if (isInvalidTransactionDate(targetDateKey)) {
-        openDateValidationModal('Date Validation Alert!!!', 'Invalid Transaction<br>Date!!!');
+        openDateValidationModal('Date Validation Alert!!!', getInvalidDateModalHtml(targetDateKey));
         return;
       }
       if (isEntryAlreadySavedForFarmDate(state.farmer.id, targetDateKey)) {
@@ -2487,6 +2672,9 @@
       };
 
       // Save to state & persist to localStorage (survives page refresh & offline periods)
+      state.savedRecords = (state.savedRecords || []).filter(
+        r => !(String(r.farmerId) === String(state.farmer.id) && String(r.dateKey) === String(txDateKey) && r.syncStatus === 'SYNCED')
+      );
       state.savedRecords.unshift(newRecord);
       state.pendingSyncQueue.push(syncPayload);
       persistState();
@@ -2494,10 +2682,12 @@
       updateSyncStatusUI();
 
       let syncNote = `Saved locally at ${savedAtDisplay}.\nNo internet connection — stored offline and will auto-sync once back online.`;
+      let wasSyncedNow = false;
       if (navigator.onLine !== false) {
         if (SAVE_TRANSACTION_API_URL) {
           const syncRes = await syncPendingTransactions(false);
           if (syncRes.synced > 0 && syncRes.remaining === 0) {
+            wasSyncedNow = true;
             syncNote = `Saved and synced to server at ${savedAtDisplay}.${syncRes.headerId ? `\nHeader ID: ${syncRes.headerId}` : ''}`;
           } else {
             syncNote = `Saved locally at ${savedAtDisplay} and queued for retry.${syncRes.lastError ? `\n(${syncRes.lastError})` : ''}`;
@@ -2511,7 +2701,11 @@
       if (confirm(`✅ Saved Successfully!\n\nDaily transaction for Farmer ${state.farmer.name} has been recorded.\n${syncNote}\n\nPress OK to view Broiler Record, or Cancel to stay.`)) {
         goToScreen('recordsScreen');
       } else {
-        updateTransactionDateGuard(false);
+        if (wasSyncedNow && state.farmer) {
+          loadFarmHeaderAndFeeds(state.farmer.id, ++state.farmDetailsRequestToken, false);
+        } else {
+          updateTransactionDateGuard(false);
+        }
       }
     }
 
@@ -2623,6 +2817,12 @@
               isUserSaved: false
             }));
             setOfflineCache(`records_${fId}_${batchId}`, apiRecords);
+            const apiIsoDates = new Set(
+              apiRecords
+                .map(r => normalizeToIsoDateKey(r.date))
+                .filter(Boolean)
+            );
+            reconcileSavedRecordsWithBroilerRecords(fId, batchId, apiIsoDates);
           }
         } catch (err) {
           if (requestToken !== state.broilerRecordsRequestToken) return;
@@ -2805,6 +3005,7 @@
           backBtn.classList.remove('hidden');
           title.textContent = 'Transaction Details';
         }
+        saveSessionState();
       }
     }
 
@@ -2934,6 +3135,7 @@
           name: account.name,
           emp: account.emp
         };
+        saveSessionState();
 
         // Check number of branches allotted to this supervisor
         if (account.branches.length > 1) {
@@ -2954,6 +3156,7 @@
     }
 
     function handleLogout() {
+      clearSessionState();
       state.isLoggedIn = false;
       state.currentUser = null;
       state.branch = null;
@@ -2962,11 +3165,12 @@
       state.farmer = null;
       state.farms = [];
       state.headerDetails = null;
+      state.isHeaderFromCache = false;
       state.currentFeedItems = [];
 
       const modal = document.getElementById('branchModal');
       if (modal) modal.style.display = 'none';
-      closeDateValidationModal();
+      closeDateValidationModal(false);
 
       const form = document.getElementById('formContainer');
       if (form) form.classList.add('hidden');

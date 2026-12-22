@@ -13,9 +13,9 @@ import {
   Text,
   ScrollView,
   StyleSheet,
-  SafeAreaView,
   Alert,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, typography, layout, spacing } from '../theme';
 import { broilerRecordService } from '../services/broilerRecordService';
 import { formatNumber } from '../utils/numberUtils';
@@ -60,7 +60,7 @@ export default function BroilerRecordDetailScreen({ route, navigation }) {
 
   if (loading || !record) {
     return (
-      <SafeAreaView style={styles.container}>
+      <SafeAreaView style={styles.container} edges={['bottom', 'left', 'right']}>
         <AppBar title="Record Details" showBack />
         <LoadingView message="Loading record details..." />
       </SafeAreaView>
@@ -70,7 +70,7 @@ export default function BroilerRecordDetailScreen({ route, navigation }) {
   const isSaved = !record.isSampleData;
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['bottom', 'left', 'right']}>
       <AppBar title="Record Details" showBack />
 
       <ScrollView contentContainerStyle={styles.scrollContent}>

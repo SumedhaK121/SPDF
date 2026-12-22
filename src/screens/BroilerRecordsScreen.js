@@ -14,12 +14,12 @@ import {
   Text,
   FlatList,
   StyleSheet,
-  SafeAreaView,
   RefreshControl,
   TouchableOpacity,
   TextInput,
   Modal,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, typography, layout, spacing } from '../theme';
 import { appConfig } from '../config/appConfig';
 import { useSession } from '../context/SessionContext';
@@ -138,7 +138,7 @@ export default function BroilerRecordsScreen({ navigation }) {
   const hasFilterActive = Boolean(activeFilter.fromDate || activeFilter.toDate);
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['bottom', 'left', 'right']}>
       <AppBar
         title="Broiler Records"
         showBack

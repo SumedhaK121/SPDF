@@ -8,7 +8,8 @@
  */
 
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, StatusBar } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, StatusBar, Platform } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, typography, layout, spacing } from '../theme';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
@@ -21,6 +22,7 @@ export default function AppBar({
   rightAction,
 }) {
   const navigation = useNavigation();
+  const insets = useSafeAreaInsets();
   const { activeBranch, activeSupervisor, currentUser } = useSession();
 
   const handleBackPress = () => {
@@ -33,9 +35,10 @@ export default function AppBar({
 
   const branchDisplay = activeBranch?.name || '';
   const empDisplay = activeSupervisor?.employeeId || currentUser?.employeeId || '';
+  const topInset = Math.max(insets.top, Platform.OS === 'android' ? StatusBar.currentHeight || 24 : 0);
 
   return (
-    <View style={styles.safeContainer}>
+    <View style={[styles.safeContainer, { paddingTop: topInset }]}>
       <StatusBar barStyle="light-content" backgroundColor={colors.appBar} />
       <View style={styles.header}>
         {/* Left: Back / Menu button */}
@@ -86,7 +89,6 @@ export default function AppBar({
 const styles = StyleSheet.create({
   safeContainer: {
     backgroundColor: colors.appBar,
-    paddingTop: StatusBar.currentHeight || 36,
   },
   header: {
     height: 56,

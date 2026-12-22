@@ -6,6 +6,7 @@
 import { farmService } from './farmService.js';
 import { transactionService } from './transactionService.js';
 import { buildBroilerRecords } from '../utils/recordBuilder.js';
+import { normalizeToIsoDateKey } from '../utils/dateUtils.js';
 import { appConfig } from '../config/appConfig.js';
 import { apiConfig } from '../config/apiConfig.js';
 
@@ -58,6 +59,12 @@ export const broilerRecordService = {
         isSampleData: false,
       }));
       await storageService.setCacheEntry(appConfig.storageKeys.OFFLINE_CACHE, cacheKey, records);
+      const apiIsoDates = new Set(
+        records
+          .map(r => normalizeToIsoDateKey(r.date))
+          .filter(Boolean)
+      );
+      await transactionService.reconcileLiveSavedRecordsWithBroilerRecords(farmId, batchId, apiIsoDates);
       return { records, fromCache: false };
     } catch (err) {
       const cached = await storageService.getCacheEntry(appConfig.storageKeys.OFFLINE_CACHE, cacheKey);

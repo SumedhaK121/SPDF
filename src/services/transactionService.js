@@ -8,7 +8,7 @@ import { apiConfig } from '../config/apiConfig.js';
 import { formConfig } from '../config/formConfig.js';
 import { storageService } from './storageService.js';
 import { validateDailyTransaction } from '../utils/validation.js';
-import { isToday, formatWebsiteDate, computeFlockAgeFromPlaceDate } from '../utils/dateUtils.js';
+import { isToday, formatWebsiteDate, computeFlockAgeFromPlaceDate, normalizeToIsoDateKey } from '../utils/dateUtils.js';
 import { parseSafeNumber } from '../utils/numberUtils.js';
 
 // Async save queue to serialize rapid concurrent calls (prevents race conditions from double taps)
@@ -270,8 +270,81 @@ export const transactionService = {
     return Array.isArray(list) ? list : [];
   },
 
-  async isLiveEntrySavedForFarmDate(farmId, dateKey) {
+  /**
+   * Prunes local SYNCED entries cancelled/deleted on the original Azure portal.
+   * When Azure HeaderDetails returns transactionNextDate = D, any already-SYNCED local entry
+   * for that farm/batch with dateKey >= D is no longer active on the server and must be cleared.
+   */
+  async reconcileLiveSavedRecordsWithHeader(farmId, batchId, serverNextDateKey) {
+    if (!farmId || !serverNextDateKey) return 0;
+    const saved = await this.getLiveSavedRecords();
+    const queue = await this.getPendingSyncQueue();
+    const pendingIds = new Set(queue.map(q => q.id));
+
+    let removedCount = 0;
+    const kept = saved.filter(r => {
+      if (String(r.farmerId) !== String(farmId)) return true;
+      if (batchId && r.batchId && String(r.batchId) !== String(batchId)) return true;
+      if (pendingIds.has(r.id) || r.syncStatus === 'PENDING') return true;
+      const recDateKey = normalizeToIsoDateKey(r.dateKey || r.date);
+      if (recDateKey && recDateKey >= serverNextDateKey) {
+        removedCount += 1;
+        return false;
+      }
+      return true;
+    });
+
+    if (removedCount > 0) {
+      await storageService.setItem(appConfig.storageKeys.LIVE_SAVED_RECORDS, kept);
+      if (batchId) {
+        await storageService.removeCacheEntry(appConfig.storageKeys.OFFLINE_CACHE, `records_${farmId}_${batchId}`);
+      }
+    }
+    return removedCount;
+  },
+
+  /**
+   * Prunes local SYNCED entries absent from fresh live Azure BroilerRecords list.
+   */
+  async reconcileLiveSavedRecordsWithBroilerRecords(farmId, batchId, apiIsoDatesSet) {
+    if (!farmId || !(apiIsoDatesSet instanceof Set)) return 0;
+    const saved = await this.getLiveSavedRecords();
+    const queue = await this.getPendingSyncQueue();
+    const pendingIds = new Set(queue.map(q => q.id));
+
+    let removedCount = 0;
+    const kept = saved.filter(r => {
+      if (String(r.farmerId) !== String(farmId)) return true;
+      if (batchId && r.batchId && String(r.batchId) !== String(batchId)) return true;
+      if (pendingIds.has(r.id) || r.syncStatus === 'PENDING') return true;
+      const recDateKey = normalizeToIsoDateKey(r.dateKey || r.date);
+      if (recDateKey && !apiIsoDatesSet.has(recDateKey)) {
+        removedCount += 1;
+        return false;
+      }
+      return true;
+    });
+
+    if (removedCount > 0) {
+      await storageService.setItem(appConfig.storageKeys.LIVE_SAVED_RECORDS, kept);
+    }
+    return removedCount;
+  },
+
+  async isLiveEntrySavedForFarmDate(farmId, dateKey, { fromCache = false } = {}) {
     if (!farmId || !dateKey) return false;
+    const queue = await this.getPendingSyncQueue();
+    const hasPendingInQueue = queue.some(
+      q =>
+        String(q.farmId ?? q.farmerId ?? '') === String(farmId) &&
+        String(q.transactionDate ?? '') === String(dateKey)
+    );
+    if (hasPendingInQueue) return true;
+
+    // When live HeaderDetails was freshly fetched online (fromCache=false),
+    // Azure's transactionNextDate is authoritative (if Admin cancelled an entry, Azure re-opens that date).
+    if (!fromCache) return false;
+
     const saved = await this.getLiveSavedRecords();
     return saved.some(r => String(r.farmerId) === String(farmId) && String(r.dateKey) === String(dateKey));
   },
@@ -526,7 +599,10 @@ export const transactionService = {
       isUserSaved: true,
     };
 
-    const nextSaved = [newRecord, ...existingSaved];
+    const filteredSaved = existingSaved.filter(
+      r => !(String(r.farmerId) === String(summary.resolvedFarmId) && String(r.dateKey) === String(txDateKey) && r.syncStatus === 'SYNCED')
+    );
+    const nextSaved = [newRecord, ...filteredSaved];
     await storageService.setItem(appConfig.storageKeys.LIVE_SAVED_RECORDS, nextSaved);
 
     const queue = await this.getPendingSyncQueue();

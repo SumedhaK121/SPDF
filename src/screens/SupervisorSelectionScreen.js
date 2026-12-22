@@ -14,9 +14,9 @@ import {
   Text,
   FlatList,
   StyleSheet,
-  SafeAreaView,
   Alert,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, typography, layout, spacing } from '../theme';
 import { supervisorService } from '../services/supervisorService';
 import { useSession } from '../context/SessionContext';
@@ -68,7 +68,7 @@ export default function SupervisorSelectionScreen({ navigation }) {
   };
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['bottom', 'left', 'right']}>
       <AppBar title="Select Supervisor" showBack onBack={() => navigation.navigate('BranchSelection')} />
       <SelectionSummary />
 

@@ -16,8 +16,8 @@ import {
   StyleSheet,
   Modal,
   FlatList,
-  SafeAreaView,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, typography, layout, spacing } from '../theme';
 import { formConfig } from '../config/formConfig';

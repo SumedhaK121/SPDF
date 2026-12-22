@@ -64,7 +64,7 @@ async function main() {
   const farms = JSON.parse(fs.readFileSync(farmsPath, 'utf-8'));
 
   // Import utility and business rule functions
-  const { getTodayDateString, offsetDays, isToday, calculateAge } = require('../src/utils/dateUtils');
+  const { getTodayDateString, offsetDays, isToday, calculateAge, isInvalidTransactionDate, normalizeToIsoDateKey } = require('../src/utils/dateUtils');
   const { calculateMortalitySummary, validateMortality } = require('../src/utils/mortalityCalculations');
   const { calculateFeedFigures } = require('../src/utils/feedCalculations');
   const { validateDailyTransaction } = require('../src/utils/validation');
@@ -510,6 +510,46 @@ async function main() {
     const badTxns = 'not-an-array';
     const result = buildBroilerRecords(badBatch, badTxns);
     assert(Array.isArray(result) && result.length === 0, 'Must return empty array without crashing');
+  });
+
+  // ---------------------------------------------------------
+  // SECTION 9: Live Portal Date Window & Cancelled Entry Reconciliation
+  // ---------------------------------------------------------
+  console.log(bold('\n9. Live Portal 4-Day Date Rule & Cancelled Entry Sync:'));
+
+  runTest('4-day window: today and up to -4 days allowed; -5/-8 days & future strictly blocked', () => {
+    const today = getTodayDateString();
+    assert.strictEqual(isInvalidTransactionDate(today), false, 'Today must be allowed');
+    assert.strictEqual(isInvalidTransactionDate(offsetDays(today, -4)), false, 'Today - 4 days must be allowed');
+    assert.strictEqual(isInvalidTransactionDate(offsetDays(today, -5)), true, 'Today - 5 days must be blocked');
+    assert.strictEqual(isInvalidTransactionDate(offsetDays(today, -8)), true, 'Today - 8 days must be blocked');
+    assert.strictEqual(isInvalidTransactionDate(offsetDays(today, 1)), true, 'Future date must be blocked');
+    assert.strictEqual(normalizeToIsoDateKey('22/12/2026'), '2026-12-22', 'DD/MM/YYYY must normalize cleanly');
+    assert.strictEqual(normalizeToIsoDateKey('22-12-2026'), '2026-12-22', 'DD-MM-YYYY must normalize cleanly');
+  });
+
+  await runAsyncTest('Cancelled server entry is cleared by HeaderDetails reconciliation so supervisor can re-enter', async () => {
+    const today = getTodayDateString();
+    await storageService.setItem('@spbf_live_saved_records_v1', [
+      { id: 'REC-OLD', farmerId: '999', batchId: 501, dateKey: today, syncStatus: 'SYNCED' },
+      { id: 'REC-PEND', farmerId: '888', batchId: 502, dateKey: today, syncStatus: 'PENDING' },
+    ]);
+    await storageService.setItem('@spbf_pending_sync_queue_v1', [
+      { id: 'REC-PEND', farmId: 888, transactionDate: today },
+    ]);
+
+    const removed = await transactionService.reconcileLiveSavedRecordsWithHeader('999', 501, today);
+    assert.strictEqual(removed, 1, 'Cancelled SYNCED entry matching server transactionNextDate must be pruned');
+    assert.strictEqual(
+      await transactionService.isLiveEntrySavedForFarmDate('999', today, { fromCache: false }),
+      false,
+      'Farm 999 must allow re-entry after Admin cancellation'
+    );
+    assert.strictEqual(
+      await transactionService.isLiveEntrySavedForFarmDate('888', today, { fromCache: false }),
+      true,
+      'Unsynced PENDING entry in queue must remain protected'
+    );
   });
 
   console.log(`\n${bold(cyan('====================================================='))}`);

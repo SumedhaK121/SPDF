@@ -14,10 +14,10 @@ import {
   Text,
   FlatList,
   StyleSheet,
-  SafeAreaView,
   Alert,
   TouchableOpacity,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, typography, layout, spacing } from '../theme';
 import { appConfig } from '../config/appConfig';
 import { branchService } from '../services/branchService';
@@ -121,7 +121,7 @@ export default function BranchSelectionScreen({ navigation }) {
   };
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['bottom', 'left', 'right']}>
       <AppBar
         title="Select Branch"
         rightAction={

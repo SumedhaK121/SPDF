@@ -102,13 +102,15 @@ export function compareDates(a, b) {
 }
 
 /**
- * Normalizes API dates (YYYY-MM-DD, YYYY-MM-DDTHH:mm:ss, or DD/MM/YYYY) into YYYY-MM-DD.
+ * Normalizes API dates (YYYY-MM-DD, YYYY/MM/DD, YYYY-MM-DDTHH:mm:ss, DD/MM/YYYY, DD-MM-YYYY) into YYYY-MM-DD.
  */
 export function normalizeToIsoDateKey(rawDate) {
   if (!rawDate) return '';
   const str = String(rawDate).trim().split('T')[0];
   if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
-  const dmyMatch = str.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  const slashIso = str.match(/^(\d{4})\/(\d{2})\/(\d{2})$/);
+  if (slashIso) return `${slashIso[1]}-${slashIso[2]}-${slashIso[3]}`;
+  const dmyMatch = str.match(/^(\d{2})[\/\-](\d{2})[\/\-](\d{4})$/);
   if (dmyMatch) return `${dmyMatch[3]}-${dmyMatch[2]}-${dmyMatch[1]}`;
   return '';
 }
@@ -130,10 +132,24 @@ export function getTransactionDateDiffFromToday(dateKey) {
 
 /**
  * Matches senior datevalidation(): diff > 4 || diff < 0 is invalid.
+ * Only dates within [today - 4 days, today] are allowed for supervisor entry.
  */
 export function isInvalidTransactionDate(dateKey) {
   const diff = getTransactionDateDiffFromToday(dateKey);
   return diff !== null && (diff > 4 || diff < 0);
+}
+
+/**
+ * Returns human-friendly explanation for invalid transaction date (diff > 4 or diff < 0).
+ */
+export function getDateValidationMessage(dateKey) {
+  const normalized = normalizeToIsoDateKey(dateKey);
+  const diff = getTransactionDateDiffFromToday(normalized);
+  if (diff !== null && diff > 4) {
+    const earliestAllowed = offsetDays(getTodayDateString(), -4);
+    return `Invalid Transaction Date!!!\n\nEntry for ${formatWebsiteDate(normalized)} is more than 4 days old. Only entries from ${formatWebsiteDate(earliestAllowed)} onwards can be entered by supervisor. Please contact Admin to complete earlier entries first.`;
+  }
+  return 'Invalid Transaction\nDate!!!';
 }
 
 /**
