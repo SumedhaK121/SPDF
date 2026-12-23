@@ -1140,6 +1140,7 @@
       updateSyncStatusUI();
 
       let syncedCount = 0;
+      let rejectedCount = 0;
       let lastError = '';
       let lastHeaderId = null;
       const syncedFarmIds = new Set();
@@ -1180,9 +1181,14 @@
                 || (typeof data === 'string' && data)
                 || `HTTP ${response.status}`;
               lastError = errMsg;
-              item.syncAttempts = (item.syncAttempts || 0) + 1;
-              item.lastSyncError = errMsg;
-              remainingQueue.push(item);
+              if (response.status >= 400 && response.status < 500) {
+                rejectedCount++;
+                state.savedRecords = (state.savedRecords || []).filter(r => r.id !== item.id);
+              } else {
+                item.syncAttempts = (item.syncAttempts || 0) + 1;
+                item.lastSyncError = errMsg;
+                remainingQueue.push(item);
+              }
             }
           } catch (err) {
             const errMsg = err.message || 'Network error';
@@ -1198,8 +1204,8 @@
 
         if (showFeedback && syncedCount > 0) {
           alert(`✅ Synced ${syncedCount} offline entry(s) to server.${lastHeaderId ? `\nHeader ID: ${lastHeaderId}` : ''}`);
-        } else if (showFeedback && remainingQueue.length > 0 && lastError) {
-          alert(`⚠️ Sync could not complete for ${remainingQueue.length} entry(s): ${lastError}`);
+        } else if (showFeedback && (remainingQueue.length > 0 || rejectedCount > 0) && lastError) {
+          alert(`⚠️ Sync could not complete: ${lastError}`);
         }
 
         if (syncedCount > 0 && state.farmer && syncedFarmIds.has(String(state.farmer.id)) && navigator.onLine !== false) {
@@ -1213,7 +1219,7 @@
         }
       }
 
-      return { synced: syncedCount, remaining: remainingQueue.length, headerId: lastHeaderId, lastError };
+      return { synced: syncedCount, rejected: rejectedCount, remaining: remainingQueue.length, headerId: lastHeaderId, lastError };
     }
 
     function resetHierarchyDropdowns() {
@@ -1272,14 +1278,32 @@
         goToScreen('loginScreen');
       }
 
-      // 4. Monitor network connectivity for offline saving & automatic background sync
+      // 4. Monitor network connectivity & tab focus to auto-sync and automatically reflect deleted server entries
       updateSyncStatusUI();
       window.addEventListener('online', () => {
         updateSyncStatusUI();
         syncPendingTransactions(false);
+        refreshCurrentView();
       });
       window.addEventListener('offline', () => {
         updateSyncStatusUI();
+      });
+
+      let lastFocusRefreshAt = 0;
+      const autoRefreshOnReturn = () => {
+        if (!state.isLoggedIn || navigator.onLine === false || state.isLoadingFarmDetails) return;
+        const now = Date.now();
+        if (now - lastFocusRefreshAt < 2500) return;
+        lastFocusRefreshAt = now;
+        if (state.currentScreen === 'dailyTransactionScreen' && state.farmer) {
+          loadFarmHeaderAndFeeds(state.farmer.id, ++state.farmDetailsRequestToken, false);
+        } else if (state.currentScreen === 'recordsScreen' && state.farmer) {
+          renderBroilerRecords();
+        }
+      };
+      window.addEventListener('focus', autoRefreshOnReturn);
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) autoRefreshOnReturn();
       });
     }
 
@@ -1401,6 +1425,7 @@
 
     async function fetchApiJson(url, options = {}) {
       const response = await fetch(url, {
+        cache: 'no-store',
         headers: {
           'Content-Type': 'application/json',
           'Accept': 'application/json',
@@ -1840,7 +1865,8 @@
       const hasPendingInQueue = (state.pendingSyncQueue || []).some(
         q =>
           String(q.farmId ?? q.farmerId ?? '') === String(farmId) &&
-          String(q.transactionDate ?? '') === String(dateKey)
+          String(q.transactionDate ?? '') === String(dateKey) &&
+          (state.isHeaderFromCache || navigator.onLine === false || !q.lastSyncError)
       );
       if (hasPendingInQueue) return true;
 
@@ -1966,7 +1992,7 @@
         if (showModalIfBlocked) {
           openDateValidationModal(
             'Notice',
-            `<div class="text-xl font-semibold text-black mb-1">${escapeHtml(inactiveReason)}</div><div class="text-sm text-slate-700">This farmer is not active or has no chicks / transaction date updated. Entry cannot be saved.</div>`
+            `<div class="text-xl font-semibold text-black">${escapeHtml(inactiveReason)}</div>`
           );
         }
         return;
@@ -2025,7 +2051,7 @@
           state.headerDetails = null;
           state.currentFeedItems = [];
           if (feedsContainer) {
-            feedsContainer.innerHTML = '<div class="p-3 text-center text-xs text-slate-600 border border-[#A4C2C5] rounded bg-slate-50">Chicks not updated — no active batch or chicks available for this farmer.</div>';
+            feedsContainer.innerHTML = '<div class="p-3 text-center text-xs text-slate-600 border border-[#A4C2C5] rounded bg-slate-50">Chicks not updated</div>';
           }
           updateTransactionDateGuard(showModalOnBlock);
           updateCalculations();
@@ -2046,7 +2072,7 @@
         if (!data.batchId || !data.transactionNextDate) {
           state.currentFeedItems = [];
           if (feedsContainer) {
-            feedsContainer.innerHTML = '<div class="p-3 text-center text-xs text-slate-600 border border-[#A4C2C5] rounded bg-slate-50">Chicks not updated — no active batch or transaction date available for this farmer.</div>';
+            feedsContainer.innerHTML = '<div class="p-3 text-center text-xs text-slate-600 border border-[#A4C2C5] rounded bg-slate-50">Chicks not updated</div>';
           }
           updateCalculations();
           return;
@@ -2128,7 +2154,7 @@
           state.headerDetails = null;
           state.currentFeedItems = [];
           if (feedsContainer) {
-            feedsContainer.innerHTML = '<div class="p-3 text-center text-xs text-slate-600 border border-[#A4C2C5] rounded bg-slate-50">Chicks not updated — no offline farm details available.</div>';
+            feedsContainer.innerHTML = '<div class="p-3 text-center text-xs text-slate-600 border border-[#A4C2C5] rounded bg-slate-50">Chicks not updated</div>';
           }
           updateTransactionDateGuard(showModalOnBlock);
         }
@@ -2388,7 +2414,7 @@
       if (inactiveReason) {
         openDateValidationModal(
           'Notice',
-          `<div class="text-xl font-semibold text-black mb-1">${escapeHtml(inactiveReason)}</div><div class="text-sm text-slate-700">This farmer is not active or has no chicks / transaction date updated. Entry cannot be saved.</div>`
+          `<div class="text-xl font-semibold text-black">${escapeHtml(inactiveReason)}</div>`
         );
         return;
       }
@@ -2686,6 +2712,11 @@
       if (navigator.onLine !== false) {
         if (SAVE_TRANSACTION_API_URL) {
           const syncRes = await syncPendingTransactions(false);
+          if (syncRes.rejected > 0 && syncRes.synced === 0) {
+            updateTransactionDateGuard(false);
+            alert(`⚠️ Unable to save entry on server: ${syncRes.lastError || 'Server rejected the transaction.'}`);
+            return;
+          }
           if (syncRes.synced > 0 && syncRes.remaining === 0) {
             wasSyncedNow = true;
             syncNote = `Saved and synced to server at ${savedAtDisplay}.${syncRes.headerId ? `\nHeader ID: ${syncRes.headerId}` : ''}`;
@@ -2973,6 +3004,7 @@
     }
 
     function goToScreen(screenId) {
+      const prevScreen = state.currentScreen;
       state.currentScreen = screenId;
       document.querySelectorAll('.screen-content').forEach(el => el.classList.remove('active'));
       const target = document.getElementById(screenId);
@@ -2997,6 +3029,14 @@
         if (screenId === 'dailyTransactionScreen') {
           backBtn.classList.add('hidden');
           title.textContent = 'Daily Transaction Portal';
+          if (
+            (prevScreen === 'recordsScreen' || prevScreen === 'recordDetailScreen') &&
+            state.farmer &&
+            !state.isLoadingFarmDetails &&
+            navigator.onLine !== false
+          ) {
+            loadFarmHeaderAndFeeds(state.farmer.id, ++state.farmDetailsRequestToken, false);
+          }
         } else if (screenId === 'recordsScreen') {
           backBtn.classList.remove('hidden');
           title.textContent = 'Broiler Record Dashboard';

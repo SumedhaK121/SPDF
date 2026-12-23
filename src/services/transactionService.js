@@ -337,7 +337,8 @@ export const transactionService = {
     const hasPendingInQueue = queue.some(
       q =>
         String(q.farmId ?? q.farmerId ?? '') === String(farmId) &&
-        String(q.transactionDate ?? '') === String(dateKey)
+        String(q.transactionDate ?? '') === String(dateKey) &&
+        (fromCache || !q.lastSyncError)
     );
     if (hasPendingInQueue) return true;
 
@@ -623,6 +624,7 @@ export const transactionService = {
     return {
       record: newRecord,
       synced: syncRes.synced > 0 && syncRes.remaining === 0,
+      rejected: Boolean(syncRes.rejected && syncRes.synced === 0),
       headerId: syncRes.headerId || null,
       remaining: syncRes.remaining,
       lastError: syncRes.lastError || '',
@@ -636,13 +638,14 @@ export const transactionService = {
   async syncPendingLiveQueue() {
     const queue = await this.getPendingSyncQueue();
     if (queue.length === 0) {
-      return { synced: 0, remaining: 0, headerId: null, lastError: '' };
+      return { synced: 0, rejected: 0, remaining: 0, headerId: null, lastError: '' };
     }
 
     const { apiClient } = await import('./apiClient.js');
     const savedRecords = await this.getLiveSavedRecords();
     const remaining = [];
     let synced = 0;
+    let rejected = 0;
     let lastHeaderId = null;
     let lastError = '';
 
@@ -680,6 +683,7 @@ export const transactionService = {
           }
         }
       } catch (err) {
+        const status = err?.response?.status;
         const msg =
           err?.response?.data?.message ||
           err?.response?.data?.Message ||
@@ -687,17 +691,24 @@ export const transactionService = {
           err?.message ||
           'Network error';
         lastError = msg;
-        remaining.push({
-          ...item,
-          syncAttempts: (item.syncAttempts || 0) + 1,
-          lastSyncError: msg,
-        });
+        if (status >= 400 && status < 500) {
+          rejected += 1;
+          // Drop HTTP 4xx server-rejected payload from savedRecords & retry queue so Save isn't trapped
+          const idx = savedRecords.findIndex(r => r.id === item.id);
+          if (idx >= 0) savedRecords.splice(idx, 1);
+        } else {
+          remaining.push({
+            ...item,
+            syncAttempts: (item.syncAttempts || 0) + 1,
+            lastSyncError: msg,
+          });
+        }
       }
     }
 
     await storageService.setItem(appConfig.storageKeys.LIVE_SAVED_RECORDS, savedRecords);
     await storageService.setItem(appConfig.storageKeys.PENDING_SYNC_QUEUE, remaining);
-    return { synced, remaining: remaining.length, headerId: lastHeaderId, lastError };
+    return { synced, rejected, remaining: remaining.length, headerId: lastHeaderId, lastError };
   },
 };
 

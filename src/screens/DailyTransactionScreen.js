@@ -10,7 +10,7 @@
  * - Offline AsyncStorage caching + SaveDailyEntry POST + automatic queue sync
  */
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -22,7 +22,9 @@ import {
   Platform,
   TouchableOpacity,
   Modal,
+  AppState,
 } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, typography, layout, spacing } from '../theme';
@@ -170,10 +172,10 @@ export default function DailyTransactionScreen({ navigation }) {
         setHeaderDetails(null);
         setFeedItems([]);
         updateActiveBatch(null);
-        setFeedEmptyMsg('Chicks not updated — no active batch or chicks available for this farmer.');
+        setFeedEmptyMsg('Chicks not updated');
         if (showModalOnDateBlock) {
           setDateModalTitle('Notice');
-          setDateModalMessage('Chicks not updated\n\nThis farmer has no active chicks or transaction date updated. Entry cannot be saved.');
+          setDateModalMessage('Chicks not updated');
           setDateModalVisible(true);
         }
         setLoadingDetails(false);
@@ -214,7 +216,7 @@ export default function DailyTransactionScreen({ navigation }) {
 
       if (showModalOnDateBlock && isInactiveFarm) {
         setDateModalTitle('Notice');
-        setDateModalMessage('Chicks not updated\n\nThis farmer has no active chicks or transaction date updated. Entry cannot be saved.');
+        setDateModalMessage('Chicks not updated');
         setDateModalVisible(true);
       } else if (showModalOnDateBlock && isBadDate) {
         setDateModalTitle('Date Validation Alert!!!');
@@ -250,12 +252,38 @@ export default function DailyTransactionScreen({ navigation }) {
     [updateActiveBatch]
   );
 
+  const lastAutoRefreshRef = useRef(0);
+
   // If farm is already restored on mount, load its header & feeds cleanly
   useEffect(() => {
     if (activeFarm) {
       loadFarmDetailsAndFeeds(activeFarm, false);
     }
   }, []);
+
+  // Automatically reflect deleted/updated server entries when returning to this screen or reopening the app
+  const silentAutoRefresh = useCallback(() => {
+    if (!activeFarm || loadingDetails) return;
+    const now = Date.now();
+    if (now - lastAutoRefreshRef.current < 2500) return;
+    lastAutoRefreshRef.current = now;
+    loadFarmDetailsAndFeeds(activeFarm, false);
+  }, [activeFarm, loadingDetails, loadFarmDetailsAndFeeds]);
+
+  useFocusEffect(
+    useCallback(() => {
+      silentAutoRefresh();
+    }, [silentAutoRefresh])
+  );
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', nextState => {
+      if (nextState === 'active') {
+        silentAutoRefresh();
+      }
+    });
+    return () => sub.remove();
+  }, [silentAutoRefresh]);
 
   // Refresh farms + active farmer details in-place without logging out
   const handleRefreshForm = useCallback(async () => {
@@ -438,7 +466,7 @@ export default function DailyTransactionScreen({ navigation }) {
     }
     if (!headerDetails || isInactiveFarm) {
       setDateModalTitle('Notice');
-      setDateModalMessage('Chicks not updated\n\nThis farmer has no active chicks or transaction date updated. Entry cannot be saved.');
+      setDateModalMessage('Chicks not updated');
       setDateModalVisible(true);
       return;
     }
@@ -499,8 +527,14 @@ export default function DailyTransactionScreen({ navigation }) {
         mortRows: mortalityRows,
       });
 
-      setAlreadySavedForDate(true);
       await refreshQueueStatus();
+      if (res.rejected) {
+        setAlreadySavedForDate(false);
+        Alert.alert('Save Error', res.lastError || 'Server rejected the daily transaction.');
+        return;
+      }
+
+      setAlreadySavedForDate(true);
 
       const statusMsg = res.synced
         ? `Saved and synced to server at ${res.savedAtDisplay}.${res.headerId ? `\nHeader ID: ${res.headerId}` : ''}`
@@ -843,7 +877,7 @@ export default function DailyTransactionScreen({ navigation }) {
         />
 
         <AppButton
-          title={alreadySavedForDate ? 'Already Saved' : 'Save'}
+          title="Save"
           onPress={handleSave}
           loading={saving}
           disabled={isSaveDisabled}
