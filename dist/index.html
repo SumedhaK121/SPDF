@@ -85,7 +85,22 @@
       -moz-appearance: textfield;
       appearance: textfield;
     }
+
+    html.spbf-has-session #loginScreen {
+      display: none !important;
+    }
   </style>
+  <script id="sessionBootScript">
+    try {
+      var raw = localStorage.getItem('spbf_session_v1');
+      if (raw) {
+        var s = JSON.parse(raw);
+        if (s && s.isLoggedIn && s.currentUser) {
+          document.documentElement.classList.add('spbf-has-session');
+        }
+      }
+    } catch (e) {}
+  </script>
 </head>
 <body class="bg-[#EEF3F4] text-[#092F3D]">
 
@@ -1047,6 +1062,7 @@
             : 'dailyTransactionScreen'
         };
         localStorage.setItem(STORAGE_KEY_SESSION, JSON.stringify(payload));
+        document.documentElement.classList.add('spbf-has-session');
       } catch (err) {
         console.warn('Session save error:', err);
       }
@@ -1069,6 +1085,7 @@
     function clearSessionState() {
       try {
         localStorage.removeItem(STORAGE_KEY_SESSION);
+        document.documentElement.classList.remove('spbf-has-session');
       } catch (err) {
         console.warn('Session clear error:', err);
       }
@@ -1264,10 +1281,25 @@
           openBranchModal(savedSession.currentUser);
           ensureMortalityReasonsLoaded();
         } else {
+          const targetScreen = savedSession.currentScreen === 'recordsScreen'
+            ? 'recordsScreen'
+            : 'dailyTransactionScreen';
+          state.branch = savedSession.branch;
+          state.branchId = savedSession.branchId || null;
+          const dispActiveBranch = document.getElementById('dispActiveBranch');
+          if (dispActiveBranch) dispActiveBranch.textContent = savedSession.branch;
+          const dispLoggedInSup = document.getElementById('dispLoggedInSupervisor');
+          if (dispLoggedInSup && state.supervisor) {
+            dispLoggedInSup.textContent = `${state.supervisor.name} (${state.supervisor.emp})`;
+          }
+          updateHeaderAndBanner();
+          // Switch immediately BEFORE awaiting network calls so #loginScreen never flashes on reload
+          goToScreen(targetScreen, true);
+
           await selectBranch(savedSession.branch, savedSession.selectedFarmId || '');
-          if (savedSession.currentScreen === 'recordsScreen' && state.farmer) {
-            goToScreen('recordsScreen');
-          } else {
+          if (targetScreen === 'recordsScreen' && state.farmer) {
+            renderBroilerRecords();
+          } else if (targetScreen === 'recordsScreen' && !state.farmer) {
             goToScreen('dailyTransactionScreen');
           }
         }
@@ -3003,7 +3035,7 @@
       goToScreen('recordDetailScreen');
     }
 
-    function goToScreen(screenId) {
+    function goToScreen(screenId, skipRecordsRender = false) {
       const prevScreen = state.currentScreen;
       state.currentScreen = screenId;
       document.querySelectorAll('.screen-content').forEach(el => el.classList.remove('active'));
@@ -3017,6 +3049,7 @@
 
       if (screenId === 'loginScreen') {
         state.isLoggedIn = false;
+        document.documentElement.classList.remove('spbf-has-session');
         backBtn.classList.add('hidden');
         title.textContent = 'Supervisor Login';
         if (breadcrumb) breadcrumb.style.display = 'none';
@@ -3040,7 +3073,9 @@
         } else if (screenId === 'recordsScreen') {
           backBtn.classList.remove('hidden');
           title.textContent = 'Broiler Record Dashboard';
-          renderBroilerRecords();
+          if (!skipRecordsRender) {
+            renderBroilerRecords();
+          }
         } else if (screenId === 'recordDetailScreen') {
           backBtn.classList.remove('hidden');
           title.textContent = 'Transaction Details';
